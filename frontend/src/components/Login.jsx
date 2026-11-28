@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { API_BASE_URL } from '../config'
+import { readJson } from '../utils/http'
 
 const Login = ({ onSwitchToRegister, onLogin }) => {
     const [formData, setFormData] = useState({
@@ -30,7 +31,7 @@ const Login = ({ onSwitchToRegister, onLogin }) => {
                 body: JSON.stringify(formData)
             })
 
-            const data = await response.json()
+            const data = await readJson(response)
 
             if (response.ok) {
                 onLogin(data.user, data)
@@ -38,7 +39,7 @@ const Login = ({ onSwitchToRegister, onLogin }) => {
                 setError(data.message || 'Login failed')
             }
         } catch {
-            setError('Network error. Please try again.')
+            setError('Could not reach the server. Check your internet connection and try again.')
         }
 
         setLoading(false)

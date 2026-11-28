@@ -16,12 +16,26 @@ load_dotenv()
 app = Flask(__name__)
 # All settings come from backend/.env (see backend/.env.example).
 # SUPABASE_DATABASE_URL is the older name for DATABASE_URL and still works.
-database_url = os.getenv('DATABASE_URL') or os.getenv('SUPABASE_DATABASE_URL')
+database_url = (os.getenv('DATABASE_URL') or os.getenv('SUPABASE_DATABASE_URL') or '').strip()
+jwt_secret = (os.getenv('JWT_SECRET_KEY') or '').strip()
+
+# Problems found while starting up. On a server (e.g. Vercel) crashing at import
+# hides the reason, so instead we record it, answer requests with a clear error,
+# and report it at /api/health (without revealing any secret values).
+SETUP_PROBLEMS = []
 if not database_url:
-    raise RuntimeError('DATABASE_URL is not configured. Copy backend/.env.example to backend/.env and fill it in.')
-jwt_secret = os.getenv('JWT_SECRET_KEY')
+    SETUP_PROBLEMS.append('DATABASE_URL is not set (see backend/.env.example).')
+elif '[YOUR' in database_url.upper() or 'YOUR-PASSWORD' in database_url.upper():
+    SETUP_PROBLEMS.append('DATABASE_URL still contains the [YOUR-PASSWORD] placeholder.')
 if not jwt_secret:
-    raise RuntimeError('JWT_SECRET_KEY is not configured. Copy backend/.env.example to backend/.env and fill it in.')
+    SETUP_PROBLEMS.append('JWT_SECRET_KEY is not set (see backend/.env.example).')
+if SETUP_PROBLEMS and not os.getenv('VERCEL'):
+    raise RuntimeError(' '.join(SETUP_PROBLEMS) + ' Copy backend/.env.example to backend/.env and fill it in.')
+if not database_url:
+    database_url = 'sqlite://'        # placeholder so the app can start and report the problem
+if not jwt_secret:
+    import secrets
+    jwt_secret = secrets.token_urlsafe(48)
 
 if database_url.startswith('postgres://'):
     database_url = 'postgresql://' + database_url[len('postgres://'):]  # SQLAlchemy needs the long form
@@ -33,6 +47,8 @@ if os.getenv('VERCEL'):
     # Supabase's transaction pooler (port 6543) does the pooling.
     from sqlalchemy.pool import NullPool
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'poolclass': NullPool}
+    if database_url.startswith('postgresql'):
+        app.config['SQLALCHEMY_ENGINE_OPTIONS']['connect_args'] = {'connect_timeout': 10}
 else:
     # Hosted Postgres closes idle connections; check each one before use.
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'pool_pre_ping': True, 'pool_recycle': 280}
@@ -101,8 +117,78 @@ def migrate_db():
             print(f'Grouped {len(legacy)} earlier statement transactions into {len(groups)} upload(s)')
 
 
-init_db()
-migrate_db()
+def _safe_error(exc):
+    """First line of an error message, with the database password blanked out."""
+    from urllib.parse import urlparse, unquote
+    text_value = str(exc).strip().split('\n')[0]
+    try:
+        password = urlparse(database_url).password
+    except ValueError:
+        password = None
+    for secret in filter(None, {password, unquote(password) if password else None, jwt_secret}):
+        text_value = text_value.replace(secret, '***')
+    return text_value[:300]
+
+
+DB_READY = False
+
+
+def prepare_database():
+    """Create/upgrade tables. Records (rather than raises) a failure so it can be reported."""
+    global DB_READY
+    try:
+        init_db()
+        migrate_db()
+        DB_READY = True
+        SETUP_PROBLEMS[:] = [p for p in SETUP_PROBLEMS if not p.startswith('Database connection failed')]
+    except Exception as exc:
+        with app.app_context():
+            db.session.remove()
+        message = f'Database connection failed: {_safe_error(exc)}'
+        print(message)
+        SETUP_PROBLEMS[:] = [p for p in SETUP_PROBLEMS if not p.startswith('Database connection failed')]
+        SETUP_PROBLEMS.append(message)
+        if not os.getenv('VERCEL'):
+            raise
+
+
+if not SETUP_PROBLEMS:
+    prepare_database()
+
+
+@app.before_request
+def report_setup_problems():
+    """Answer with the setup problem (as JSON) instead of failing obscurely."""
+    if request.method == 'OPTIONS' or request.path in ('/', '/api/health'):
+        return None
+    config_problems = [p for p in SETUP_PROBLEMS if not p.startswith('Database connection failed')]
+    if not config_problems and not DB_READY:
+        prepare_database()          # e.g. the database was paused or briefly unreachable
+    if SETUP_PROBLEMS:
+        return jsonify({'message': 'The server is not set up correctly: ' + ' '.join(SETUP_PROBLEMS)}), 503
+    return None
+
+
+@app.route('/api/health', methods=['GET'])
+def health():
+    """Setup check for deployments. Shows which settings are present, never their values."""
+    connected, db_error = False, None
+    if database_url != 'sqlite://':
+        try:
+            with app.app_context():
+                db.session.execute(text('SELECT 1'))
+                db.session.remove()
+            connected = True
+        except Exception as exc:
+            db_error = _safe_error(exc)
+    return jsonify({
+        'database_url_set': bool(os.getenv('DATABASE_URL') or os.getenv('SUPABASE_DATABASE_URL')),
+        'jwt_secret_set': bool(os.getenv('JWT_SECRET_KEY')),
+        'database_connected': connected,
+        'database_error': db_error,
+        'tables_ready': DB_READY,
+        'problems': SETUP_PROBLEMS,
+    }), 200 if connected and not SETUP_PROBLEMS else 503
 
 @jwt.expired_token_loader
 def expired_token_callback(jwt_header, jwt_payload):
