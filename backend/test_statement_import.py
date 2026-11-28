@@ -66,6 +66,25 @@ class StatementImportTestCase(unittest.TestCase):
         with app.app_context():
             self.assertEqual(Transaction.query.count(), 0)
 
+    def test_guest_can_preview_and_download_report_without_login(self):
+        response = self.client.post('/api/v1/transactions/preview',
+                                    data={'files': (make_statement(), 'hdfc.xlsx')},
+                                    content_type='multipart/form-data')
+        self.assertEqual(response.status_code, 200, response.get_json())
+        data = response.get_json()
+        self.assertEqual(len(data['transactions']), 4)
+        self.assertIn('Food & Dining', data['categories'])
+        report = self.client.post('/api/v1/report', json={'transactions': data['transactions'],
+                                                          'files': ['hdfc.xlsx']})
+        self.assertEqual(report.status_code, 200)
+        self.assertTrue(report.data.startswith(b'PK'))
+        self.assertIn('2026-06-01_to_2026-06-04', report.headers['Content-Disposition'])
+        # Saving still requires an account.
+        save = self.client.post('/api/v1/transactions/confirm', json={'transactions': data['transactions']})
+        self.assertEqual(save.status_code, 401)
+        with app.app_context():
+            self.assertEqual(Transaction.query.count(), 0)
+
     def test_custom_category_can_be_chosen_and_is_learned(self):
         self.client.post('/api/v1/categories', headers=self.headers,
                          json={'name': 'Pets', 'description': 'Pet food & vet', 'color': '#22aa88'})

@@ -5,9 +5,14 @@ import { API_BASE_URL } from '../config'
 import { downloadReport } from '../utils/reports'
 import { formatDay, formatINR } from '../utils/format'
 
-// The full analysis of one saved statement upload.
-const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
-    const [data, setData] = useState(null)
+// The full analysis of one statement upload: a saved one (importId, loaded from
+// the backend) or an unsaved one built in the browser (localData + its rows).
+const StatementDetail = ({
+    token, importId, localData, rows, onBack, backLabel = '← All statements',
+    onDeleted, onDiscard, onSaveToHistory, onSignIn, onSignUp,
+}) => {
+    const [data, setData] = useState(localData ?? null)
+    const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
     const [categoryFilter, setCategoryFilter] = useState(null)
     const [typeFilter, setTypeFilter] = useState('all')
@@ -16,6 +21,7 @@ const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
     const [deleting, setDeleting] = useState(false)
 
     useEffect(() => {
+        if (localData) return undefined
         let cancelled = false
         const load = async () => {
             try {
@@ -33,7 +39,7 @@ const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
         }
         load()
         return () => { cancelled = true }
-    }, [token, importId])
+    }, [token, importId, localData])
 
     const visibleTransactions = useMemo(() => {
         if (!data) return []
@@ -44,11 +50,21 @@ const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
 
     const handleDownload = async () => {
         setDownloading(true)
-        setError(await downloadReport(token, data))
+        setError(await downloadReport(token, data, rows))
         setDownloading(false)
     }
 
+    const handleSave = async () => {
+        setSaving(true)
+        setError(await onSaveToHistory())
+        setSaving(false)
+    }
+
     const handleDelete = async () => {
+        if (data.local) {
+            onDiscard?.()
+            return
+        }
         setDeleting(true)
         try {
             const response = await fetch(`${API_BASE_URL}/api/v1/imports/${importId}`, {
@@ -72,7 +88,7 @@ const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
 
     const backLink = (
         <button onClick={onBack} className="mb-4 text-sm font-medium text-slate-600 hover:text-slate-900">
-            ← All statements
+            {backLabel}
         </button>
     )
 
@@ -115,10 +131,41 @@ const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
                             onClick={() => setConfirmDelete(true)}
                             className="rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:border-red-400 hover:bg-red-50"
                         >
-                            Delete
+                            {data.local ? 'Discard' : 'Delete'}
                         </button>
                     </div>
                 </div>
+                {data.local && (
+                    <div className="mt-4 flex flex-col gap-3 rounded-lg bg-indigo-50 p-4 text-sm text-indigo-900 ring-1 ring-indigo-200 sm:flex-row sm:items-center sm:justify-between">
+                        {token ? (
+                            <>
+                                <p>This analysis isn't saved yet. Save it to keep it in your History.</p>
+                                <button
+                                    onClick={handleSave}
+                                    disabled={saving}
+                                    className="shrink-0 rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700 disabled:bg-slate-400"
+                                >
+                                    {saving ? 'Saving…' : 'Save to my history'}
+                                </button>
+                            </>
+                        ) : (
+                            <>
+                                <p>
+                                    You're using the app without an account, so this analysis is kept only in this browser tab.
+                                    Create a free account to save it, keep a monthly history and have your category fixes remembered.
+                                </p>
+                                <div className="flex shrink-0 gap-2">
+                                    <button onClick={onSignUp} className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700">
+                                        Create account
+                                    </button>
+                                    <button onClick={onSignIn} className="rounded-md border border-indigo-300 bg-white px-3 py-1.5 text-indigo-900 hover:border-indigo-500">
+                                        Sign in
+                                    </button>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
                 {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
 
                 <dl className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -221,9 +268,11 @@ const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
 
             <ConfirmModal
                 isOpen={confirmDelete}
-                title="Delete this statement?"
-                message={`This removes all ${data.count} transactions from ${data.period} (₹${formatINR(data.spent)} spent) that this upload added. Your saved category rules are kept. This can't be undone.`}
-                confirmText={deleting ? 'Deleting…' : 'Delete'}
+                title={data.local ? 'Discard this analysis?' : 'Delete this statement?'}
+                message={data.local
+                    ? `This analysis of ${data.period} hasn't been saved, so it will be gone. You can upload the statement again any time.`
+                    : `This removes all ${data.count} transactions from ${data.period} (₹${formatINR(data.spent)} spent) that this upload added. Your saved category rules are kept. This can't be undone.`}
+                confirmText={data.local ? 'Discard' : deleting ? 'Deleting…' : 'Delete'}
                 isDangerous
                 onConfirm={handleDelete}
                 onCancel={() => setConfirmDelete(false)}

@@ -6,7 +6,8 @@ import './App.css'
 import { API_BASE_URL } from './config'
 
 function App() {
-  const [currentView, setCurrentView] = useState('login')
+  // Everyone starts on the dashboard; signing in is optional (needed to save history).
+  const [currentView, setCurrentView] = useState('dashboard')
   const [user, setUser] = useState(null)
   const storedToken = localStorage.getItem('access_token')
   const validToken = storedToken && storedToken !== 'null' && storedToken !== 'undefined' ? storedToken : null
@@ -69,7 +70,7 @@ function App() {
     setUser(null)
     localStorage.removeItem('access_token')
     localStorage.removeItem('refresh_token')
-    setCurrentView('login')
+    setCurrentView('dashboard')
   }
 
   if (loading) {
@@ -86,19 +87,23 @@ function App() {
         <Login
           onSwitchToRegister={() => setCurrentView('register')}
           onLogin={handleLogin}
+          onCancel={() => setCurrentView('dashboard')}
         />
       )}
       {currentView === 'register' && (
         <Register
           onSwitchToLogin={() => setCurrentView('login')}
           onRegister={handleLogin}
+          onCancel={() => setCurrentView('dashboard')}
         />
       )}
       {currentView === 'dashboard' && (
         <Dashboard
           user={user}
-          token={validToken}
+          token={user ? validToken : null}
           onLogout={handleLogout}
+          onSignIn={() => setCurrentView('login')}
+          onSignUp={() => setCurrentView('register')}
         />
       )}
     </div>

@@ -18,7 +18,9 @@ const formatINR = (value) =>
 const formatDate = (iso) =>
     new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 
-const StatementImport = ({ token, onImported }) => {
+// Without `token` (guest mode) nothing is saved: "See analysis" hands the reviewed
+// rows to `onAnalyze` instead.
+const StatementImport = ({ token, onImported, onAnalyze }) => {
     const fileInput = useRef(null)
     const addFileInput = useRef(null)
     const [files, setFiles] = useState([])
@@ -67,7 +69,7 @@ const StatementImport = ({ token, onImported }) => {
         try {
             const response = await fetch(`${API}/transactions/preview`, {
                 method: 'POST',
-                headers: { Authorization: `Bearer ${token}` },
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
                 body: formData,
             })
             const data = await response.json()
@@ -185,6 +187,12 @@ const StatementImport = ({ token, onImported }) => {
     const handleSave = async () => {
         const toSave = rows.filter((r) => r.include)
         if (toSave.length === 0) return
+        if (!token) {
+            // Guest: show the analysis without saving anything.
+            onAnalyze?.({ rows: toSave, files: files.map((f) => f.name), colors })
+            reset()
+            return
+        }
         setSaving(true)
         setError('')
         try {
@@ -411,7 +419,7 @@ const StatementImport = ({ token, onImported }) => {
                                                         </select>
                                                     </div>
                                                     {changed ? (
-                                                        <span className="w-fit rounded px-1.5 py-0.5 text-xs ring-1 bg-indigo-50 text-indigo-700 ring-indigo-200">Will remember</span>
+                                                        <span className="w-fit rounded px-1.5 py-0.5 text-xs ring-1 bg-indigo-50 text-indigo-700 ring-indigo-200">{token ? 'Will remember' : 'Changed'}</span>
                                                     ) : (
                                                         <span className={`w-fit rounded px-1.5 py-0.5 text-xs ring-1 ${source.className}`}>{source.text}</span>
                                                     )}
@@ -429,9 +437,11 @@ const StatementImport = ({ token, onImported }) => {
 
                     <div className="mt-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
                         <p className="text-sm text-slate-500">
-                            {stats.corrections > 0
-                                ? `${stats.corrections} correction${stats.corrections === 1 ? '' : 's'} will be saved as rules, so these merchants are categorized correctly next time.`
-                                : 'Change any category that looks wrong — your fixes are remembered for future uploads.'}
+                            {!token
+                                ? 'Change any category that looks wrong. Sign in to have your fixes remembered and your months saved.'
+                                : stats.corrections > 0
+                                    ? `${stats.corrections} correction${stats.corrections === 1 ? '' : 's'} will be saved as rules, so these merchants are categorized correctly next time.`
+                                    : 'Change any category that looks wrong — your fixes are remembered for future uploads.'}
                         </p>
                         <div className="flex gap-2">
                             <button onClick={reset} disabled={saving} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:border-slate-500">
@@ -442,7 +452,9 @@ const StatementImport = ({ token, onImported }) => {
                                 disabled={saving || stats.included === 0}
                                 className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:bg-slate-400"
                             >
-                                {saving ? 'Saving…' : `Save ${stats.included} transaction${stats.included === 1 ? '' : 's'}`}
+                                {!token
+                                    ? `See analysis (${stats.included})`
+                                    : saving ? 'Saving…' : `Save ${stats.included} transaction${stats.included === 1 ? '' : 's'}`}
                             </button>
                         </div>
                     </div>

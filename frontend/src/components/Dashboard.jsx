@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import CategoryManager from './CategoryManager'
 import AddExpense from './AddExpense'
 import ExpenseList from './ExpenseList'
@@ -6,6 +6,8 @@ import StatementImport from './StatementImport'
 import StatementHistory from './StatementHistory'
 import StatementDetail from './StatementDetail'
 import { API_BASE_URL } from '../config'
+import { buildLocalAnalysis, loadUnsaved, storeUnsaved } from '../utils/analysis'
+import { readJson } from '../utils/http'
 
 const TABS = [
     ['dashboard', 'Dashboard'],
@@ -13,18 +15,29 @@ const TABS = [
     ['history', 'History'],
 ]
 
-// Reads "#history/12" -> { tab: 'history', importId: 12 }
+// Reads "#history/12" -> { tab: 'history', importId: 12 }. "#analysis" is the
+// page for an analysis that isn't saved (guests, or before saving).
 const readHash = () => {
     const [tab, id] = window.location.hash.replace(/^#/, '').split('/')
     return {
-        tab: TABS.some(([key]) => key === tab) ? tab : 'dashboard',
+        tab: TABS.some(([key]) => key === tab) || tab === 'analysis' ? tab : 'dashboard',
         importId: tab === 'history' && Number(id) ? Number(id) : null,
     }
 }
 
-const Dashboard = ({ user, token, onLogout }) => {
+// Works with or without an account. Without one (token is null) you can upload
+// and see the analysis; saving, history and your own categories need an account.
+const Dashboard = ({ user, token, onLogout, onSignIn, onSignUp }) => {
     const [route, setRoute] = useState(readHash)
     const [historyNotice, setHistoryNotice] = useState('')
+    // Reviewed rows of an analysis that hasn't been saved: { rows, files, colors }.
+    const [unsaved, setUnsaved] = useState(loadUnsaved)
+    const unsavedAnalysis = useMemo(() => (unsaved ? buildLocalAnalysis(unsaved) : null), [unsaved])
+
+    const keepUnsaved = (value) => {
+        setUnsaved(value)
+        storeUnsaved(value)
+    }
 
     useEffect(() => {
         const onHashChange = () => setRoute(readHash())
@@ -39,6 +52,33 @@ const Dashboard = ({ user, token, onLogout }) => {
         window.scrollTo(0, 0)
     }
     const [refreshTrigger, setRefreshTrigger] = useState(0)
+
+    // Saves the unsaved analysis to the signed-in user's history. Returns an error message or ''.
+    const saveUnsavedToHistory = async () => {
+        try {
+            const response = await fetch(`${API_BASE_URL}/api/v1/transactions/confirm`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ transactions: unsaved.rows }),
+            })
+            const data = await readJson(response)
+            if (!response.ok) return data.message || 'Could not save this analysis'
+            keepUnsaved(null)
+            setRefreshTrigger(prev => prev + 1)
+            if (data.import_id) navigate('history', data.import_id)
+            return ''
+        } catch (err) {
+            console.error('Saving analysis failed:', err)
+            return 'Could not reach the server. Please try again.'
+        }
+    }
+
+    const discardUnsaved = () => {
+        keepUnsaved(null)
+        navigate(token ? 'dashboard' : 'upload')
+    }
+
+    const activeTab = route.tab === 'analysis' ? 'upload' : route.tab
     const [summary, setSummary] = useState({
         totalSpent: 0,
         monthlySpent: 0,
@@ -133,25 +173,42 @@ const Dashboard = ({ user, token, onLogout }) => {
                         <h1 className="text-2xl font-bold text-slate-900">
                             Personal Finance Tracker
                         </h1>
-                        <div className="flex items-center space-x-4">
-                            <span className="text-slate-600">
-                                Welcome, {user?.email}
-                            </span>
-                            <button
-                                onClick={onLogout}
-                                className="px-4 py-2 border border-slate-300 rounded-md text-slate-700 hover:text-slate-900 hover:border-slate-500 transition-colors"
-                            >
-                                Logout
-                            </button>
-                        </div>
+                        {token ? (
+                            <div className="flex items-center gap-4">
+                                <span className="hidden text-slate-600 sm:inline">
+                                    Welcome, {user?.email}
+                                </span>
+                                <button
+                                    onClick={onLogout}
+                                    className="px-4 py-2 border border-slate-300 rounded-md text-slate-700 hover:text-slate-900 hover:border-slate-500 transition-colors"
+                                >
+                                    Logout
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={onSignIn}
+                                    className="px-3 py-2 rounded-md text-sm font-medium text-slate-700 hover:text-slate-900"
+                                >
+                                    Sign in
+                                </button>
+                                <button
+                                    onClick={onSignUp}
+                                    className="px-3 py-2 rounded-md bg-slate-900 text-sm font-medium text-white hover:bg-slate-700"
+                                >
+                                    Create account
+                                </button>
+                            </div>
+                        )}
                     </div>
                     <nav className="-mb-px flex gap-6" aria-label="Sections">
                         {TABS.map(([key, label]) => (
                             <button
                                 key={key}
                                 onClick={() => { setHistoryNotice(''); navigate(key) }}
-                                aria-current={route.tab === key ? 'page' : undefined}
-                                className={`border-b-2 px-1 pb-3 text-sm font-medium ${route.tab === key
+                                aria-current={activeTab === key ? 'page' : undefined}
+                                className={`border-b-2 px-1 pb-3 text-sm font-medium ${activeTab === key
                                     ? 'border-slate-900 text-slate-900'
                                     : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'}`}
                             >
@@ -171,10 +228,54 @@ const Dashboard = ({ user, token, onLogout }) => {
                                 setRefreshTrigger(prev => prev + 1)
                                 if (importId) navigate('history', importId)
                             }}
+                            onAnalyze={(result) => {
+                                keepUnsaved(result)
+                                navigate('analysis')
+                            }}
                         />
                     )}
 
-                    {route.tab === 'history' && (route.importId ? (
+                    {route.tab === 'analysis' && (unsavedAnalysis ? (
+                        <StatementDetail
+                            key={`${unsavedAnalysis.start_date}-${unsavedAnalysis.count}-${unsavedAnalysis.spent}`}
+                            token={token}
+                            localData={unsavedAnalysis}
+                            rows={unsaved.rows}
+                            backLabel="← Upload another statement"
+                            onBack={() => navigate('upload')}
+                            onDiscard={discardUnsaved}
+                            onSaveToHistory={saveUnsavedToHistory}
+                            onSignIn={onSignIn}
+                            onSignUp={onSignUp}
+                        />
+                    ) : (
+                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                            <p className="text-slate-700">There's no analysis to show yet.</p>
+                            <button onClick={() => navigate('upload')} className="mt-3 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
+                                Upload a statement
+                            </button>
+                        </div>
+                    ))}
+
+                    {route.tab === 'history' && !token && (
+                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 text-center">
+                            <h2 className="text-lg font-semibold text-slate-900">Keep a history of every month</h2>
+                            <p className="mx-auto mt-2 max-w-xl text-sm text-slate-600">
+                                With a free account, each statement you upload is saved here with its date range and analysis,
+                                you can download reports any time, and the app remembers how you categorize each shop or person.
+                            </p>
+                            <div className="mt-5 flex justify-center gap-2">
+                                <button onClick={onSignUp} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
+                                    Create account
+                                </button>
+                                <button onClick={onSignIn} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:border-slate-500">
+                                    Sign in
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    {route.tab === 'history' && token && (route.importId ? (
                         <StatementDetail
                             key={route.importId}
                             token={token}
@@ -197,7 +298,51 @@ const Dashboard = ({ user, token, onLogout }) => {
                         />
                     ))}
 
-                    {route.tab === 'dashboard' && (<>
+                    {route.tab === 'dashboard' && !token && (
+                        <div className="space-y-6">
+                            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8">
+                                <h2 className="text-2xl font-semibold text-slate-900">See where your money went</h2>
+                                <p className="mt-2 max-w-2xl text-slate-600">
+                                    Upload your bank or UPI statement (PDF, Excel or CSV) and every transaction is sorted into
+                                    categories like food, groceries, bills and travel. No account needed to try it.
+                                </p>
+                                <ol className="mt-5 grid gap-3 text-sm text-slate-700 sm:grid-cols-3">
+                                    <li className="rounded-lg bg-slate-50 p-4"><span className="font-semibold">1. Upload</span> one or more statements, even password-protected PDFs.</li>
+                                    <li className="rounded-lg bg-slate-50 p-4"><span className="font-semibold">2. Review</span> the suggested categories and fix anything.</li>
+                                    <li className="rounded-lg bg-slate-50 p-4"><span className="font-semibold">3. See</span> your spending by category and top payees, and download an Excel report.</li>
+                                </ol>
+                                <div className="mt-6 flex flex-wrap gap-2">
+                                    <button onClick={() => navigate('upload')} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
+                                        Upload a statement
+                                    </button>
+                                    {unsavedAnalysis && (
+                                        <button onClick={() => navigate('analysis')} className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:border-slate-500">
+                                            View your analysis ({unsavedAnalysis.period})
+                                        </button>
+                                    )}
+                                </div>
+                                <p className="mt-4 text-xs text-slate-500">
+                                    Without an account, your analysis isn't saved: it stays in this browser tab only.{' '}
+                                    <button onClick={onSignUp} className="underline hover:text-slate-800">Create a free account</button> to keep a monthly history.
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    {route.tab === 'dashboard' && token && (<>
+                    {unsavedAnalysis && (
+                        <div className="mb-6 flex flex-col gap-3 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-900 ring-1 ring-indigo-200 sm:flex-row sm:items-center sm:justify-between">
+                            <p>You have an analysis of <span className="font-semibold">{unsavedAnalysis.period}</span> that isn't saved yet.</p>
+                            <div className="flex shrink-0 gap-2">
+                                <button onClick={() => navigate('analysis')} className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700">
+                                    View and save
+                                </button>
+                                <button onClick={discardUnsaved} className="rounded-md border border-indigo-300 bg-white px-3 py-1.5 hover:border-indigo-500">
+                                    Discard
+                                </button>
+                            </div>
+                        </div>
+                    )}
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
                         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
                             <p className="text-sm font-medium text-slate-500">Total Expenses</p>

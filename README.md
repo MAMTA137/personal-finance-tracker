@@ -3,6 +3,9 @@
 Upload your monthly bank or UPI statements and see where your money went: every transaction
 sorted into a category, a breakdown of your spending, and a history of every month you upload.
 
+**Live app: [personal-finance-tracker-eight-umber.vercel.app](https://personal-finance-tracker-eight-umber.vercel.app/)**
+– try it without signing up.
+
 ## Why I built this
 
 For a long time I tracked my expenses in an Excel sheet, because I like knowing where my money
@@ -29,7 +32,10 @@ your month's spending without typing anything in.
   statements, are flagged and left out.
 - **History** – each saved upload with its date range, money in / out, spending by category,
   top people & places you paid, and every transaction. Download an Excel report or delete it.
-- **Private accounts** – each person logs in and sees only their own data.
+- **Try it without an account** – upload a statement, review it, see the full analysis and download
+  the report straight away. Nothing is saved; the analysis stays in your browser tab.
+- **Free account for history** – sign up to save each month, keep a history, add your own categories
+  and have your corrections remembered. Each person sees only their own data.
 
 ## How the categorization works
 
@@ -127,8 +133,8 @@ cp .env.example .env.development
 npm run dev                           # open http://localhost:5173
 ```
 
-**5. Use it** – register an account, go to **Upload**, add your statement, review the categories
-and save. Your analysis appears under **History**.
+**5. Use it** – go to **Upload**, add your statement, review the categories and see the analysis.
+Create an account (top right) to save it; saved months appear under **History**.
 
 ## Make it yours
 

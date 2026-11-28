@@ -1,12 +1,19 @@
 import { API_BASE_URL } from '../config'
 
-// Downloads the Excel report for one saved statement upload.
+// Downloads the Excel report for a saved statement upload (item.id), or for an
+// unsaved analysis (item.local) built in the browser.
 // Returns an error message, or '' on success.
-export async function downloadReport(token, item) {
+export async function downloadReport(token, item, rows = null) {
     try {
-        const response = await fetch(`${API_BASE_URL}/api/v1/imports/${item.id}/report`, {
-            headers: { Authorization: `Bearer ${token}` },
-        })
+        const response = item.local
+            ? await fetch(`${API_BASE_URL}/api/v1/report`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ transactions: rows, files: item.files }),
+            })
+            : await fetch(`${API_BASE_URL}/api/v1/imports/${item.id}/report`, {
+                headers: { Authorization: `Bearer ${token}` },
+            })
         if (!response.ok) {
             const data = await response.json().catch(() => ({}))
             return data.message || 'Could not create the report'

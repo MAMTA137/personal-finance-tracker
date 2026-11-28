@@ -667,12 +667,16 @@ def _user_rules(user_id):
 @app.route('/api/v1/transactions/preview', methods=['POST', 'OPTIONS'])
 @jwt_required(optional=True)
 def preview_statement():
+    """Parse + categorize uploaded statements (nothing is saved).
+
+    Works without logging in (guest mode): guests get the built-in rules and
+    categories; signed-in users also get their saved corrections, their own
+    categories and "already saved" duplicate checks.
+    """
     if request.method == 'OPTIONS':
         return '', 204
     current_user_id = get_jwt_identity()
-    if not current_user_id:
-        return jsonify({'message': 'Unauthorized'}), 401
-    user_id = int(current_user_id)
+    user_id = int(current_user_id) if current_user_id else None
 
     # One or more statements: files[] with optional password_<index> per file.
     uploads = [f for f in request.files.getlist('files') if f and f.filename]
@@ -707,8 +711,8 @@ def preview_statement():
                         'files': files, 'transactions': [],
                         'password_required': any(f['status'] == 'password_required' for f in files)}), 400
 
-    ensure_db_ready()
-    model_error = categorizer.categorize_rows(rows, _user_rules(user_id), use_model=AI_ENABLED)
+    user_rules = _user_rules(user_id) if user_id else []
+    model_error = categorizer.categorize_rows(rows, user_rules, use_model=AI_ENABLED)
 
     # The same payment can show up in two uploads (e.g. a UPI-app history and
     # the bank statement for that account).
@@ -719,8 +723,9 @@ def preview_statement():
     start = datetime.combine(min(r['date'] for r in rows), datetime.min.time())
     end = datetime.combine(max(r['date'] for r in rows), datetime.max.time())
     saved = {}
-    for t in Transaction.query.filter(Transaction.user_id == user_id,
-                                      Transaction.date >= start, Transaction.date <= end).all():
+    previous = Transaction.query.filter(Transaction.user_id == user_id, Transaction.date >= start,
+                                        Transaction.date <= end).all() if user_id else []
+    for t in previous:
         saved.setdefault((t.date.date(), round(t.amount, 2), t.transaction_type), []).append(t.description)
 
     transactions = []
@@ -748,7 +753,10 @@ def preview_statement():
             'duplicate_of': row.get('duplicate_of'),
         })
 
-    category_names, category_colors = _user_categories(user_id)
+    if user_id:
+        category_names, category_colors = _user_categories(user_id)
+    else:
+        category_names, category_colors = list(categorizer.CATEGORY_NAMES), dict(categorizer.CATEGORY_COLORS)
     return jsonify({
         'files': files,
         'transactions': transactions,
@@ -973,6 +981,41 @@ def download_import_report(import_id):
     end = summary['end_date'] or ''
     filename = f"spending-report_{start}_to_{end}.xlsx" if end and end != start else f"spending-report_{start}.xlsx"
     return send_file(io.BytesIO(content), as_attachment=True, download_name=filename,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+
+@app.route('/api/v1/report', methods=['POST', 'OPTIONS'])
+def report_from_rows():
+    """Excel report for an analysis that isn't saved (guest mode). Nothing is stored."""
+    if request.method == 'OPTIONS':
+        return '', 204
+    from types import SimpleNamespace
+    data = request.get_json(silent=True) or {}
+    rows = data.get('transactions') or []
+    if not rows:
+        return jsonify({'message': 'No transactions to put in the report'}), 400
+    if len(rows) > 5000:
+        return jsonify({'message': 'Too many transactions for one report'}), 400
+    txns = []
+    for index, row in enumerate(rows):
+        try:
+            txn_date = datetime.strptime(str(row['date']), '%Y-%m-%d')
+            amount = abs(float(row['amount']))
+        except (KeyError, TypeError, ValueError):
+            continue
+        txns.append(SimpleNamespace(
+            id=index, date=txn_date, amount=amount,
+            description=str(row.get('description') or 'Bank transaction')[:200],
+            transaction_type='income' if row.get('type') == 'income' else 'expense',
+            category=SimpleNamespace(name=str(row.get('category') or 'Other')[:50]),
+        ))
+    if not txns:
+        return jsonify({'message': 'No valid transactions to put in the report'}), 400
+    start, end = min(t.date for t in txns), max(t.date for t in txns)
+    files = ', '.join(str(f) for f in (data.get('files') or []))[:300]
+    content = build_report(txns, _period_label(start, end), files)
+    suffix = start.strftime('%Y-%m-%d') + ('' if start == end else '_to_' + end.strftime('%Y-%m-%d'))
+    return send_file(io.BytesIO(content), as_attachment=True, download_name=f'spending-report_{suffix}.xlsx',
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 

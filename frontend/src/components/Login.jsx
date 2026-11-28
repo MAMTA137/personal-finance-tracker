@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { API_BASE_URL } from '../config'
 import { readJson } from '../utils/http'
 
-const Login = ({ onSwitchToRegister, onLogin }) => {
+const Login = ({ onSwitchToRegister, onCancel, onLogin }) => {
     const [formData, setFormData] = useState({
         email: '',
         password: ''
@@ -114,6 +114,15 @@ const Login = ({ onSwitchToRegister, onLogin }) => {
                         >
                             Don't have an account? Sign up
                         </button>
+                        <div className="mt-3">
+                            <button
+                                type="button"
+                                onClick={onCancel}
+                                className="text-sm text-slate-500 hover:text-slate-800"
+                            >
+                                ← Continue without an account
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
