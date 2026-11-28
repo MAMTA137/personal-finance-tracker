@@ -17,7 +17,7 @@ cp .env.example .env                   # then fill it in
 python app.py
 ```
 
-Tests: `python -m unittest test_dashboard test_statement_import`
+Tests: `python -m unittest test_statement_import`
 
 ## Deployed on Vercel
 

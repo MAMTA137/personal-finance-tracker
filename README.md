@@ -133,7 +133,7 @@ cp .env.example .env.development
 npm run dev                           # open http://localhost:5173
 ```
 
-**5. Use it** – go to **Upload**, add your statement, review the categories and see the analysis.
+**5. Use it** – on the **Dashboard**, upload your statement, review the categories and see the analysis.
 Create an account (top right) to save it; saved months appear under **History**.
 
 ## Make it yours
@@ -184,7 +184,7 @@ Uploads on Vercel are limited to about 4.5 MB per request; the app warns you bef
 │   ├── report.py            # Excel report
 │   ├── models.py            # Database tables
 │   ├── txn_classifier.py    # Optional AI model
-│   └── test_*.py            # Tests: python -m unittest test_dashboard test_statement_import
+│   └── test_*.py            # Tests: python -m unittest test_statement_import
 └── frontend/src/components/ # Dashboard, Upload and History screens
 ```
 

@@ -20,7 +20,7 @@ const formatDate = (iso) =>
 
 // Without `token` (guest mode) nothing is saved: "See analysis" hands the reviewed
 // rows to `onAnalyze` instead.
-const StatementImport = ({ token, onImported, onAnalyze }) => {
+const StatementImport = ({ token, onImported, onAnalyze, onSignIn, onSignUp }) => {
     const fileInput = useRef(null)
     const addFileInput = useRef(null)
     const [files, setFiles] = useState([])
@@ -317,6 +317,30 @@ const StatementImport = ({ token, onImported, onAnalyze }) => {
                             <button onClick={reset} className="text-sm text-slate-500 hover:text-slate-800">Cancel</button>
                         )}
                     </div>
+                </div>
+            )}
+
+            {!token && (
+                <div role="note" className="mt-4 flex flex-col gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200 sm:flex-row sm:items-center sm:justify-between">
+                    <p>
+                        <span className="font-semibold">You're not signed in</span>, so this analysis won't be saved and
+                        there will be no history of it. It stays in this browser tab only.
+                        {files.length > 0 && ' You can finish reviewing, then create an account from the analysis to save it.'}
+                    </p>
+                    {files.length === 0 && (onSignUp || onSignIn) && (
+                        <div className="flex shrink-0 gap-2">
+                            {onSignUp && (
+                                <button onClick={onSignUp} className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700">
+                                    Create account
+                                </button>
+                            )}
+                            {onSignIn && (
+                                <button onClick={onSignIn} className="rounded-md border border-amber-300 bg-white px-3 py-1.5 hover:border-amber-500">
+                                    Sign in
+                                </button>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
 

@@ -86,7 +86,7 @@ const StatementHistory = ({ token, refreshTrigger, onChanged, onOpen, notice = '
             <div className="mb-4">
                 <h2 className="text-lg font-semibold text-slate-900">Your statements</h2>
                 <p className="text-sm text-slate-500">
-                    Each upload you saved, with the dates it covers. Open one to see its analysis, download a report, or delete it.
+                    Each upload you saved, with the dates it covers. Open one to see its analysis on the Dashboard, download a report, or delete it.
                 </p>
             </div>
 
@@ -96,7 +96,7 @@ const StatementHistory = ({ token, refreshTrigger, onChanged, onOpen, notice = '
             {loading ? (
                 <p className="text-sm text-slate-500">Loading…</p>
             ) : imports.length === 0 ? (
-                <p className="text-sm text-slate-500">No statements saved yet. Go to the Upload tab to add one.</p>
+                <p className="text-sm text-slate-500">No statements saved yet. Upload one from the Dashboard to get started.</p>
             ) : (
                 <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
                     {imports.map((item) => (

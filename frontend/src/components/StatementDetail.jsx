@@ -86,11 +86,12 @@ const StatementDetail = ({
         }
     }
 
-    const backLink = (
+    // Shown only when the page has somewhere to go back to (not when embedded in the Dashboard).
+    const backLink = onBack ? (
         <button onClick={onBack} className="mb-4 text-sm font-medium text-slate-600 hover:text-slate-900">
             {backLabel}
         </button>
-    )
+    ) : null
 
     if (!data) {
         return (
