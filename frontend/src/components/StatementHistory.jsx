@@ -164,7 +164,7 @@ const StatementHistory = ({ token, refreshTrigger, onChanged, onOpen, notice = '
                 isOpen={!!toDelete}
                 title="Delete this statement?"
                 message={toDelete
-                    ? `This removes all ${toDelete.count} transactions from ${toDelete.period} (₹${formatINR(toDelete.spent)} spent) that this upload added. Your saved category rules are kept. This can't be undone.`
+                    ? `This removes the ${toDelete.statement_count ?? toDelete.count} transactions from ${toDelete.period} that this upload added. Your saved category rules${toDelete.manual_count ? ' and the expenses you added manually' : ''} are kept. This can't be undone.`
                     : ''}
                 confirmText={deleting ? 'Deleting…' : 'Delete'}
                 isDangerous

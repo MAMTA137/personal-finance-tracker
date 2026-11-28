@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { API_BASE_URL } from '../config'
 
 const API = `${API_BASE_URL}/api/v1`
@@ -20,7 +20,7 @@ const formatDate = (iso) =>
 
 // Without `token` (guest mode) nothing is saved: "See analysis" hands the reviewed
 // rows to `onAnalyze` instead.
-const StatementImport = ({ token, onImported, onAnalyze, onSignIn, onSignUp }) => {
+const StatementImport = ({ token, onImported, onAnalyze, onSignIn, onSignUp, refreshTrigger = 0 }) => {
     const fileInput = useRef(null)
     const addFileInput = useRef(null)
     const [files, setFiles] = useState([])
@@ -34,6 +34,29 @@ const StatementImport = ({ token, onImported, onAnalyze, onSignIn, onSignUp }) =
     const [categories, setCategories] = useState([])
     const [colors, setColors] = useState({})
     const [filter, setFilter] = useState('all')
+
+    // A category added elsewhere on the page (while reviewing) joins the dropdown.
+    useEffect(() => {
+        if (!token || refreshTrigger === 0) return undefined
+        let cancelled = false
+        const load = async () => {
+            try {
+                const response = await fetch(`${API}/categories`, { headers: { Authorization: `Bearer ${token}` } })
+                if (!response.ok) return
+                const data = await response.json()
+                if (cancelled) return
+                const extra = data.categories || []
+                setCategories((prev) => (prev.length
+                    ? [...prev, ...extra.map((c) => c.name).filter((name) => !prev.includes(name))]
+                    : prev))
+                setColors((prev) => ({ ...Object.fromEntries(extra.map((c) => [c.name, c.color])), ...prev }))
+            } catch (err) {
+                console.error('Refreshing categories failed:', err)
+            }
+        }
+        load()
+        return () => { cancelled = true }
+    }, [token, refreshTrigger])
 
     const reset = () => {
         setFiles([])

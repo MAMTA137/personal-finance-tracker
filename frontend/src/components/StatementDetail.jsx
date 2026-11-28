@@ -8,7 +8,7 @@ import { formatDay, formatINR } from '../utils/format'
 // The full analysis of one statement upload: a saved one (importId, loaded from
 // the backend) or an unsaved one built in the browser (localData + its rows).
 const StatementDetail = ({
-    token, importId, localData, rows, onBack, backLabel = '← All statements',
+    token, importId, localData, rows, onBack, backLabel = '← All statements', refreshTrigger = 0,
     onDeleted, onDiscard, onSaveToHistory, onSignIn, onSignUp,
 }) => {
     const [data, setData] = useState(localData ?? null)
@@ -39,7 +39,7 @@ const StatementDetail = ({
         }
         load()
         return () => { cancelled = true }
-    }, [token, importId, localData])
+    }, [token, importId, localData, refreshTrigger])
 
     const visibleTransactions = useMemo(() => {
         if (!data) return []
@@ -119,6 +119,11 @@ const StatementDetail = ({
                             {data.files.join(', ')}
                             {data.imported_at && <> · saved {formatDay(data.imported_at)}</>}
                         </p>
+                        {data.manual_count > 0 && (
+                            <p className="mt-1 text-sm text-slate-500">
+                                Includes {data.manual_count} expense{data.manual_count === 1 ? '' : 's'} you added manually in this period.
+                            </p>
+                        )}
                     </div>
                     <div className="flex gap-2">
                         <button
@@ -248,7 +253,12 @@ const StatementDetail = ({
                                 <tr key={t.id}>
                                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{formatDay(t.date)}</td>
                                     <td className="px-3 py-2 max-w-xs">
-                                        <p className="font-medium text-slate-900">{t.merchant}</p>
+                                        <p className="font-medium text-slate-900">
+                                            {t.merchant}
+                                            {t.manual && (
+                                                <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-600">Added manually</span>
+                                            )}
+                                        </p>
                                         <p className="truncate text-xs text-slate-400" title={t.description}>{t.description}</p>
                                     </td>
                                     <td className="px-3 py-2 whitespace-nowrap">
@@ -272,7 +282,7 @@ const StatementDetail = ({
                 title={data.local ? 'Discard this analysis?' : 'Delete this statement?'}
                 message={data.local
                     ? `This analysis of ${data.period} hasn't been saved, so it will be gone. You can upload the statement again any time.`
-                    : `This removes all ${data.count} transactions from ${data.period} (₹${formatINR(data.spent)} spent) that this upload added. Your saved category rules are kept. This can't be undone.`}
+                    : `This removes the ${data.statement_count ?? data.count} transactions from ${data.period} that this upload added. Your saved category rules${data.manual_count ? ' and the expenses you added manually' : ''} are kept. This can't be undone.`}
                 confirmText={data.local ? 'Discard' : deleting ? 'Deleting…' : 'Delete'}
                 isDangerous
                 onConfirm={handleDelete}

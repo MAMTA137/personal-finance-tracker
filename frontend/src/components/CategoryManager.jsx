@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { API_BASE_URL } from '../config'
 
-const CategoryManager = ({ token, onCategoryAdded }) => {
+const CategoryManager = ({ token, onCategoryAdded, refreshTrigger = 0 }) => {
     const [categories, setCategories] = useState([])
     const [formData, setFormData] = useState({
         name: '',
@@ -34,7 +34,7 @@ const CategoryManager = ({ token, onCategoryAdded }) => {
             }
         }
         fetchCategories()
-    }, [token])
+    }, [token, refreshTrigger])
 
     const handleChange = (e) => {
         const { name, value } = e.target

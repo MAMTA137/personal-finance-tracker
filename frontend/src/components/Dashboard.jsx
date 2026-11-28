@@ -138,6 +138,7 @@ const Dashboard = ({ user, token, onLogout, onSignIn, onSignUp }) => {
                     key={selection}
                     token={token}
                     importId={selection}
+                    refreshTrigger={refreshTrigger}
                     onDeleted={(msg) => {
                         setNotice(msg)
                         refresh()
@@ -170,6 +171,7 @@ const Dashboard = ({ user, token, onLogout, onSignIn, onSignUp }) => {
             )}
             <StatementImport
                 token={token}
+                refreshTrigger={refreshTrigger}
                 onSignIn={onSignIn}
                 onSignUp={onSignUp}
                 onImported={(importId) => {
@@ -359,9 +361,9 @@ const Dashboard = ({ user, token, onLogout, onSignIn, onSignUp }) => {
                             ))}
 
                             <h2 className="mt-10 mb-4 text-lg font-semibold text-slate-900">Categories & manual expenses</h2>
-                            <CategoryManager token={token} onCategoryAdded={refresh} />
-                            <AddExpense token={token} onExpenseAdded={refresh} />
-                            <ExpenseList token={token} refreshTrigger={refreshTrigger} onExpenseDeleted={refresh} />
+                            <CategoryManager token={token} onCategoryAdded={refresh} refreshTrigger={refreshTrigger} />
+                            <AddExpense token={token} onExpenseAdded={refresh} onCategoryAdded={refresh} refreshTrigger={refreshTrigger} />
+                            <ExpenseList token={token} refreshTrigger={refreshTrigger} onExpenseDeleted={refresh} onExpenseUpdated={refresh} />
                         </>
                     )}
                 </div>

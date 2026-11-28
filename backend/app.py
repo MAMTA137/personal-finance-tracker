@@ -735,20 +735,48 @@ def _period_label(start, end):
     return f"{start.strftime('%-d %b %Y')} – {end.strftime('%-d %b %Y')}"
 
 
-def _import_summary(record, txns):
+def _statement_period(record, txns):
+    """(start, end) datetimes covered by an upload, from its own transactions."""
     dates = [t.date for t in txns if t.date]
-    start, end = (min(dates), max(dates)) if dates else (record.start_date, record.end_date)
+    return (min(dates), max(dates)) if dates else (record.start_date, record.end_date)
+
+
+def _manual_in_period(manual, start, end):
+    """Expenses added by hand (not from any statement) dated within start..end (whole days)."""
+    if not start or not end:
+        return []
+    first, last = start.date(), end.date()
+    return [t for t in manual if t.date and first <= t.date.date() <= last]
+
+
+def _manual_transactions(user_id):
+    return Transaction.query.filter(Transaction.user_id == user_id, Transaction.import_id.is_(None)).all()
+
+
+def _import_summary(record, txns, manual=()):
+    """Totals for one upload. Manual expenses dated within its period count towards them."""
+    start, end = _statement_period(record, txns)
+    everything = list(txns) + list(manual)
     return {
         'id': record.id,
         'files': [f for f in (record.file_names or '').split(', ') if f],
         'start_date': start.date().isoformat() if start else None,
         'end_date': end.date().isoformat() if end else None,
         'period': _period_label(start, end),
-        'count': len(txns),
-        'spent': round(sum(t.amount for t in txns if t.transaction_type == 'expense'), 2),
-        'received': round(sum(t.amount for t in txns if t.transaction_type == 'income'), 2),
+        'count': len(everything),
+        'statement_count': len(txns),
+        'manual_count': len(manual),
+        'spent': round(sum(t.amount for t in everything if t.transaction_type == 'expense'), 2),
+        'received': round(sum(t.amount for t in everything if t.transaction_type == 'income'), 2),
         'imported_at': record.created_at.isoformat() if record.created_at else None,
     }
+
+
+def _upload_with_manual(user_id, record):
+    """An upload's own transactions plus the manual expenses in its period."""
+    txns = Transaction.query.filter_by(user_id=user_id, import_id=record.id).all()
+    start, end = _statement_period(record, txns)
+    return txns, _manual_in_period(_manual_transactions(user_id), start, end)
 
 
 def _current_user_id():
@@ -769,8 +797,14 @@ def list_imports():
     txns_by_import = {}
     for t in Transaction.query.filter(Transaction.user_id == user_id, Transaction.import_id.isnot(None)).all():
         txns_by_import.setdefault(t.import_id, []).append(t)
-    imports = [_import_summary(r, txns_by_import.get(r.id, [])) for r in records]
-    imports = [i for i in imports if i['count'] > 0]  # all its transactions were deleted one by one
+    manual = _manual_transactions(user_id)
+    imports = []
+    for r in records:
+        txns = txns_by_import.get(r.id, [])
+        if not txns:
+            continue  # all its transactions were deleted one by one
+        start, end = _statement_period(r, txns)
+        imports.append(_import_summary(r, txns, _manual_in_period(manual, start, end)))
     imports.sort(key=lambda i: (i['end_date'] or '', i['id']), reverse=True)
     return jsonify({'imports': imports}), 200
 
@@ -799,12 +833,12 @@ def get_import(import_id):
     record = StatementImport.query.filter_by(id=import_id, user_id=user_id).first()
     if not record:
         return jsonify({'message': 'Statement not found'}), 404
-    txns = Transaction.query.filter_by(user_id=user_id, import_id=import_id) \
-        .order_by(Transaction.date.desc(), Transaction.id.desc()).all()
-    expenses = [t for t in txns if t.transaction_type == 'expense']
+    txns, manual = _upload_with_manual(user_id, record)
+    everything = sorted(txns + manual, key=lambda t: (t.date, t.id), reverse=True)
+    expenses = [t for t in everything if t.transaction_type == 'expense']
     category_name = lambda t: t.category.name if t.category else 'Other'
     return jsonify({
-        **_import_summary(record, txns),
+        **_import_summary(record, txns, manual),
         'by_category': _ranked_totals(expenses, category_name),
         'top_payees': _ranked_totals(expenses, lambda t: categorizer.display_merchant(t.description), limit=10),
         'colors': _user_categories(user_id)[1],
@@ -816,7 +850,8 @@ def get_import(import_id):
             'category': category_name(t),
             'type': t.transaction_type,
             'amount': round(t.amount, 2),
-        } for t in txns],
+            'manual': t.import_id is None,
+        } for t in everything],
     }), 200
 
 
@@ -833,6 +868,7 @@ def delete_import(import_id):
     if not record:
         return jsonify({'message': 'Upload not found'}), 404
     try:
+        # Only the upload's own transactions; manual expenses in its period are kept.
         deleted = Transaction.query.filter_by(user_id=user_id, import_id=import_id).delete()
         db.session.delete(record)
         db.session.commit()
@@ -854,9 +890,9 @@ def download_import_report(import_id):
     record = StatementImport.query.filter_by(id=import_id, user_id=user_id).first()
     if not record:
         return jsonify({'message': 'Upload not found'}), 404
-    txns = Transaction.query.filter_by(user_id=user_id, import_id=import_id).all()
-    summary = _import_summary(record, txns)
-    content = build_report(txns, summary['period'], ', '.join(summary['files']))
+    txns, manual = _upload_with_manual(user_id, record)
+    summary = _import_summary(record, txns, manual)
+    content = build_report(txns + manual, summary['period'], ', '.join(summary['files']))
     start = summary['start_date'] or 'statement'
     end = summary['end_date'] or ''
     filename = f"spending-report_{start}_to_{end}.xlsx" if end and end != start else f"spending-report_{start}.xlsx"

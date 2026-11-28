@@ -85,6 +85,33 @@ class StatementImportTestCase(unittest.TestCase):
         with app.app_context():
             self.assertEqual(Transaction.query.count(), 0)
 
+    def test_manual_expenses_in_the_period_are_part_of_the_analysis(self):
+        rows = self.preview()['transactions']
+        import_id = self.client.post('/api/v1/transactions/confirm', headers=self.headers,
+                                     json={'transactions': rows}).get_json()['import_id']
+        categories = {c['name']: c['id'] for c in
+                      self.client.get('/api/v1/categories', headers=self.headers).get_json()['categories']}
+        add = lambda desc, amount, date: self.client.post('/api/v1/expenses', headers=self.headers, json={
+            'description': desc, 'amount': amount, 'date': date, 'category_id': categories['Food & Dining']})
+        add('birthday dinner', 1000, '2026-06-02')     # inside 1-4 Jun
+        add('cinema', 500, '2026-07-15')               # outside
+
+        detail = self.client.get(f'/api/v1/imports/{import_id}', headers=self.headers).get_json()
+        self.assertEqual(detail['spent'], 2284.5 + 1000)
+        self.assertEqual(detail['manual_count'], 1)
+        manual = [t for t in detail['transactions'] if t['manual']]
+        self.assertEqual([t['description'] for t in manual], ['birthday dinner'])
+        food = next(c for c in detail['by_category'] if c['name'] == 'Food & Dining')
+        self.assertEqual(food['amount'], 450 + 1000)
+        listed = self.client.get('/api/v1/imports', headers=self.headers).get_json()['imports'][0]
+        self.assertEqual(listed['spent'], 3284.5)
+
+        # Deleting the upload removes its statement rows but keeps your manual expenses.
+        deleted = self.client.delete(f'/api/v1/imports/{import_id}', headers=self.headers).get_json()
+        self.assertEqual(deleted['deleted_transactions'], 4)
+        with app.app_context():
+            self.assertEqual(Transaction.query.count(), 2)
+
     def test_custom_category_can_be_chosen_and_is_learned(self):
         self.client.post('/api/v1/categories', headers=self.headers,
                          json={'name': 'Pets', 'description': 'Pet food & vet', 'color': '#22aa88'})

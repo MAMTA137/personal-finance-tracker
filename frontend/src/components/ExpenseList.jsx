@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import ConfirmModal from './ConfirmModal'
 import { API_BASE_URL } from '../config'
 
-const ExpenseList = ({ token, refreshTrigger, onExpenseDeleted }) => {
+const ExpenseList = ({ token, refreshTrigger, onExpenseDeleted, onExpenseUpdated }) => {
     const [expenses, setExpenses] = useState([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
@@ -114,6 +114,7 @@ const ExpenseList = ({ token, refreshTrigger, onExpenseDeleted }) => {
                 setExpenses(expenses.map(e => e.id === expenseId ? data.expense : e))
                 setEditingId(null)
                 setEditData({})
+                onExpenseUpdated?.()
             } else {
                 setError('Failed to update expense')
             }

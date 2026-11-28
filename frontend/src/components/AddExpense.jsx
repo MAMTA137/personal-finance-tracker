@@ -12,7 +12,7 @@ const PREDEFINED_CATEGORIES = [
     { name: 'Other', description: 'Miscellaneous expenses', color: '#95a5a6' },
 ]
 
-const AddExpense = ({ token, onExpenseAdded }) => {
+const AddExpense = ({ token, onExpenseAdded, onCategoryAdded, refreshTrigger = 0 }) => {
     const [categories, setCategories] = useState([])
     const [formData, setFormData] = useState({
         amount: '',
@@ -52,7 +52,7 @@ const AddExpense = ({ token, onExpenseAdded }) => {
             }
         }
         fetchCategories()
-    }, [token])
+    }, [token, refreshTrigger])
 
     const handleChange = (e) => {
         const { name, value } = e.target
@@ -97,6 +97,7 @@ const AddExpense = ({ token, onExpenseAdded }) => {
                     ...formData,
                     category_id: data.category.id
                 })
+                onCategoryAdded?.()
             } else {
                 setError(data.message || 'Failed to add category')
             }
