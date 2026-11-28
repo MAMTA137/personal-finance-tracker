@@ -1,0 +1,49 @@
+# ---- Secrets: never commit real environment files ----
+.env
+.env.*
+!.env.example
+/Users/mamta/personal_financetracker/backend/__pycache__
+# ---- Python ----
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+
+# ---- Local databases & backups (contain personal financial data) ----
+backend/instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# ---- Bank statements and exported reports (personal financial data) ----
+*.pdf
+*.xlsx
+*.xls
+*.csv
+uploads/
+
+# ---- Node / Vite ----
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+.vite/
+*.local
+
+# ---- Logs ----
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- Editors & OS ----
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.sw?
+
+# ---- Claude Code personal settings ----
+.claude/settings.local.json

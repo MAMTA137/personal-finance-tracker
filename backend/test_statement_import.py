@@ -1,0 +1,109 @@
+import io
+import os
+import unittest
+
+from openpyxl import Workbook
+
+import testing_env  # must come before `app`: switches to a throwaway test database
+from app import app, db
+from flask_jwt_extended import create_access_token
+from models import CategoryRule, StatementImport, Transaction, User
+
+
+def make_statement():
+    """An HDFC-style statement: rows every rule (not the AI model) can categorize."""
+    wb = Workbook()
+    ws = wb.active
+    ws.append(['Date', 'Narration', 'Chq./Ref.No.', 'Value Dt', 'Withdrawal Amt.', 'Deposit Amt.', 'Closing Balance'])
+    ws.append(['01/06/26', 'UPI-SWIGGY-swiggy@icici-ICIC0DC0099-412345678901-Payment', '', None, 450.0, None, 9550.0])
+    ws.append(['02/06/26', 'UPI-ZEPTO MARKETPLACE-zeptomarketplace@ybl-YESB0YBLUPI-41234', '', None, 1234.5, None, 8315.5])
+    ws.append(['03/06/26', 'NEFT CR-HDFC0001234-ACME TECH PVT LTD-SALARY JUNE', '', None, None, 50000.0, 58315.5])
+    ws.append(['04/06/26', 'UPI-RAHUL SHARMA-9876543210@ybl-SBIN0001234-41234-Dinner', '', None, 600.0, None, 57715.5])
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer
+
+
+class StatementImportTestCase(unittest.TestCase):
+    def setUp(self):
+        app.config.update(TESTING=True)
+        testing_env.assert_test_database(app)
+        self.client = app.test_client()
+        with app.app_context():
+            db.drop_all()
+            db.create_all()
+            user = User(email='import@example.com')
+            user.set_password('password123')
+            db.session.add(user)
+            db.session.commit()
+            self.user_id = user.id
+            self.headers = {'Authorization': f'Bearer {create_access_token(identity=str(user.id))}'}
+
+    def tearDown(self):
+        with app.app_context():
+            db.session.remove()
+            db.drop_all()
+            db.engine.dispose()  # close connections before deleting the file
+        if os.path.exists(testing_env.TEST_DB_PATH):
+            os.remove(testing_env.TEST_DB_PATH)
+
+    def preview(self):
+        response = self.client.post('/api/v1/transactions/preview', headers=self.headers,
+                                    data={'files': (make_statement(), 'hdfc.xlsx')},
+                                    content_type='multipart/form-data')
+        self.assertEqual(response.status_code, 200, response.get_json())
+        return response.get_json()
+
+    def test_preview_categorizes_without_saving(self):
+        data = self.preview()
+        rows = {r['merchant']: r for r in data['transactions']}
+        self.assertEqual(rows['Swiggy']['category'], 'Food & Dining')
+        self.assertEqual(rows['Zepto Marketplace']['category'], 'Groceries')
+        self.assertEqual(rows['Rahul Sharma']['category'], 'To a Person')
+        salary = next(r for r in data['transactions'] if r['type'] == 'income')
+        self.assertEqual(salary['category'], 'Income')
+        with app.app_context():
+            self.assertEqual(Transaction.query.count(), 0)
+
+    def test_confirm_saves_learns_rule_and_can_be_deleted(self):
+        rows = self.preview()['transactions']
+        for row in rows:
+            if row['merchant'] == 'Rahul Sharma':
+                row['category'] = 'Friends & Family'   # the user's correction
+        response = self.client.post('/api/v1/transactions/confirm', headers=self.headers,
+                                    json={'transactions': rows})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()['imported'], 4)
+        self.assertEqual(response.get_json()['rules_learned'], 1)
+
+        # The correction is applied automatically next time, and the rows are flagged as already saved.
+        again = {r['merchant']: r for r in self.preview()['transactions']}
+        self.assertEqual(again['Rahul Sharma']['category'], 'Friends & Family')
+        self.assertEqual(again['Rahul Sharma']['source'], 'your_rule')
+        self.assertTrue(all(r['duplicate'] for r in again.values()))
+
+        imports = self.client.get('/api/v1/imports', headers=self.headers).get_json()['imports']
+        self.assertEqual(len(imports), 1)
+        self.assertEqual(imports[0]['period'], '1 Jun – 4 Jun 2026')
+        self.assertEqual(imports[0]['spent'], 2284.5)
+
+        detail = self.client.get(f"/api/v1/imports/{imports[0]['id']}", headers=self.headers).get_json()
+        self.assertEqual(detail['by_category'][0]['name'], 'Groceries')       # largest spend first
+        self.assertEqual(detail['by_category'][0]['share'], 54.0)
+        self.assertEqual(len(detail['transactions']), 4)
+
+        report = self.client.get(f"/api/v1/imports/{imports[0]['id']}/report", headers=self.headers)
+        self.assertEqual(report.status_code, 200)
+        self.assertTrue(report.data.startswith(b'PK'))  # an .xlsx is a zip file
+
+        deleted = self.client.delete(f"/api/v1/imports/{imports[0]['id']}", headers=self.headers)
+        self.assertEqual(deleted.get_json()['deleted_transactions'], 4)
+        with app.app_context():
+            self.assertEqual(Transaction.query.count(), 0)
+            self.assertEqual(StatementImport.query.count(), 0)
+            self.assertEqual(CategoryRule.query.count(), 1)  # learned rules are kept
+
+
+if __name__ == '__main__':
+    unittest.main()

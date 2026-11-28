@@ -1,0 +1,7 @@
+# Optional: the local AI transaction classifier (set ENABLE_AI_MODEL=true).
+# Needs ~2 GB RAM; the model (~1 GB) downloads on first use. Not used on Vercel.
+-r requirements.txt
+torch==2.15.0
+transformers==5.24.1
+peft==0.22.0
+accelerate==1.16.0

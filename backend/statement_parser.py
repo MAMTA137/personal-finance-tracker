@@ -1,0 +1,354 @@
+"""Parse bank statements (Excel, CSV, PDF) into a list of transactions.
+
+Each transaction is a dict: date (datetime.date), description (str),
+amount (positive float) and type ('expense' for debits, 'income' for credits).
+"""
+import csv
+import io
+import re
+from datetime import date, datetime
+
+
+class StatementError(Exception):
+    pass
+
+
+class PasswordRequired(StatementError):
+    pass
+
+
+# ---------------------------------------------------------------- helpers
+
+_DATE_FORMATS = [
+    '%d/%m/%Y', '%d/%m/%y', '%d-%m-%Y', '%d-%m-%y', '%d.%m.%Y', '%d.%m.%y',
+    '%Y-%m-%d', '%Y/%m/%d', '%d %b %Y', '%d-%b-%Y', '%d %b %y', '%d-%b-%y',
+    '%d/%b/%Y', '%d/%b/%y', '%d %B %Y', '%d-%B-%Y', '%b %d, %Y', '%d %b, %Y',
+]
+_DATE_TOKEN = re.compile(
+    r'^\s*(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}'
+    r'|\d{4}-\d{2}-\d{2}'
+    r'|\d{1,2}[ \-/][A-Za-z]{3,9}[ \-/,]+\d{2,4})'
+)
+# Indian (1,23,456.78) and western (123,456.78) grouping; two decimals required.
+_AMOUNT = re.compile(r'(?<![\w.])\(?-?(?:\d{1,3}(?:,\d{2,3})+|\d+)\.\d{2}\)?(?:\s*(?:CR|DR|Cr|Dr)\b)?')
+
+
+def parse_date(value):
+    if value is None or value == '':
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = re.sub(r'\s+', ' ', str(value).strip())
+    text = text.split(' ')[0] if re.match(r'^\d{4}-\d{2}-\d{2} \d', text) else text
+    for fmt in _DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def parse_amount(value):
+    """Return (amount, hint) where hint is 'cr', 'dr' or None. amount may be None."""
+    if value is None or value == '':
+        return None, None
+    if isinstance(value, (int, float)):
+        return float(value), None
+    text = str(value).strip()
+    hint = None
+    m = re.search(r'\b(CR|DR)\.?\s*$', text, re.IGNORECASE)
+    if m:
+        hint = m.group(1).lower()
+        text = text[:m.start()]
+    negative = text.startswith('(') and text.endswith(')')
+    text = re.sub(r'[^\d.\-]', '', text)
+    if text in ('', '-', '.', '-.'):
+        return None, hint
+    try:
+        amount = float(text)
+    except ValueError:
+        return None, hint
+    return (-amount if negative else amount), hint
+
+
+def _norm(header):
+    return re.sub(r'[^a-z]', '', str(header or '').lower())
+
+
+_HEADER_KEYS = {
+    'date': ['txndate', 'transactiondate', 'trandate', 'date', 'postingdate', 'bookingdate', 'valuedate', 'valuedt'],
+    'description': ['narration', 'description', 'particulars', 'transactiondetails', 'details',
+                    'transactionremarks', 'remarks', 'transactionparticulars',
+                    'name', 'payee', 'payeename', 'merchant', 'merchantname', 'paidto', 'beneficiary',
+                    'beneficiaryname', 'to', 'counterparty'],
+    'debit': ['withdrawalamt', 'withdrawalamount', 'withdrawal', 'withdrawals', 'debitamount', 'debitamt', 'debit', 'dr',
+              'withdrawalamountinr', 'withdrawalinr', 'debitinr'],
+    'credit': ['depositamt', 'depositamount', 'deposit', 'deposits', 'creditamount', 'creditamt', 'credit', 'cr',
+               'depositamountinr', 'depositinr', 'creditinr'],
+    'amount': ['amount', 'amountinr', 'transactionamount', 'txnamount', 'amountrs'],
+    'drcr': ['drcr', 'crdr', 'type', 'transactiontype', 'debitcredit'],
+    'balance': ['balance', 'closingbalance', 'balanceinr', 'runningbalance', 'availablebalance'],
+    'status': ['status', 'transactionstatus', 'txnstatus'],
+}
+# Rows with these statuses never moved money (UPI apps list failed attempts too).
+_SKIP_STATUSES = ('FAIL', 'DECLIN', 'CANCEL', 'REJECT', 'REVERS', 'EXPIRED')
+
+
+def _map_headers(headers):
+    """Find column indexes for the fields we need. Returns dict or None."""
+    normed = [_norm(h) for h in headers]
+    columns = {}
+    for field, keys in _HEADER_KEYS.items():
+        for key in keys:  # earlier keys are preferred (e.g. txn date over value date)
+            for idx, h in enumerate(normed):
+                if idx in columns.values():
+                    continue
+                if h == key or (len(key) > 4 and h.startswith(key)):
+                    columns[field] = idx
+                    break
+            if field in columns:
+                break
+    if 'date' not in columns or 'description' not in columns:
+        return None
+    if not ({'debit', 'credit'} & columns.keys() or 'amount' in columns):
+        return None
+    return columns
+
+
+def _rows_from_table(rows):
+    """Convert a 2-D table (list of lists) into transactions."""
+    transactions = []
+    columns = None
+    last = None
+    for raw in rows:
+        cells = ['' if c is None else c for c in raw]
+        if columns is None:
+            columns = _map_headers(cells)
+            continue
+        if not any(str(c).strip() for c in cells):
+            continue
+        get = lambda f: cells[columns[f]] if f in columns and columns[f] < len(cells) else None
+        txn_date = parse_date(get('date'))
+        description = re.sub(r'\s+', ' ', str(get('description') or '')).strip()
+
+        if txn_date is None:
+            # A wrapped narration line continues the previous transaction.
+            if last is not None and description and not any(
+                    parse_amount(get(f))[0] for f in ('debit', 'credit', 'amount')):
+                last['description'] = f"{last['description']} {description}".strip()
+            continue
+
+        status = str(get('status') or '').strip().upper()
+        if status and any(word in status for word in _SKIP_STATUSES):
+            continue
+
+        debit, _ = parse_amount(get('debit'))
+        credit, _ = parse_amount(get('credit'))
+        amount, hint = parse_amount(get('amount'))
+        drcr = str(get('drcr') or '').strip().lower()
+        amount_text = str(get('amount') or '').strip()
+
+        if debit:
+            txn = {'amount': abs(debit), 'type': 'expense'}
+        elif credit:
+            txn = {'amount': abs(credit), 'type': 'income'}
+        elif amount and amount_text[:1] in '+-' and not drcr and not hint:
+            # UPI-app style: "-70.00" is money out, "+400.00" is money in.
+            txn = {'amount': abs(amount), 'type': 'income' if amount_text.startswith('+') else 'expense'}
+        elif amount:
+            is_credit = hint == 'cr' or drcr.startswith('c') or (amount > 0 and 'debit' not in columns and
+                                                                 'drcr' not in columns and 'credit' in columns)
+            if drcr.startswith('d') or hint == 'dr' or amount < 0:
+                is_credit = False
+            txn = {'amount': abs(amount), 'type': 'income' if is_credit else 'expense'}
+        else:
+            continue
+
+        if description.lower() in ('', 'null', 'none', 'na', 'n/a', '-'):
+            description = 'Unknown payee'
+        txn.update(date=txn_date, description=description)
+        transactions.append(txn)
+        last = txn
+    return transactions, columns is not None
+
+
+# ---------------------------------------------------------------- formats
+
+def _parse_excel(file_obj):
+    from openpyxl import load_workbook
+    try:
+        workbook = load_workbook(file_obj, data_only=True, read_only=True)
+    except Exception as exc:
+        raise StatementError(f'Unable to read Excel file: {exc}')
+    for sheet in workbook.worksheets:
+        txns, found = _rows_from_table(list(sheet.iter_rows(values_only=True)))
+        if found:
+            return txns
+    raise StatementError('Could not find the transaction table. The sheet needs columns like '
+                         'Date, Narration/Description, and Withdrawal/Deposit or Amount.')
+
+
+def _parse_xls(file_obj):
+    raise StatementError('Old .xls files are not supported yet. Please open it in Excel and save as .xlsx, or upload the PDF.')
+
+
+def _parse_csv(file_obj):
+    raw = file_obj.read()
+    text = raw.decode('utf-8-sig', errors='replace') if isinstance(raw, bytes) else raw
+    try:
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=',;\t|')
+    except csv.Error:
+        dialect = csv.excel
+    txns, found = _rows_from_table(list(csv.reader(io.StringIO(text), dialect)))
+    if not found:
+        raise StatementError('Could not find the transaction columns in the CSV file.')
+    return txns
+
+
+def _parse_pdf(file_obj, password=None):
+    import pdfplumber
+    from pdfminer.pdfdocument import PDFPasswordIncorrect
+
+    try:
+        pdf = pdfplumber.open(file_obj, password=password or '')
+    except PDFPasswordIncorrect:
+        raise PasswordRequired('This PDF is password-protected.' if not password else 'Incorrect PDF password.')
+    except Exception as exc:
+        if 'password' in str(exc).lower() or 'encrypt' in str(exc).lower():
+            raise PasswordRequired('This PDF is password-protected.' if not password else 'Incorrect PDF password.')
+        raise StatementError(f'Unable to read PDF file: {exc}')
+
+    with pdf:
+        # 1) Try real tables: most bank statements are drawn as tables.
+        table_rows = []
+        for page in pdf.pages:
+            for table in page.extract_tables():
+                table_rows.extend(table)
+        if table_rows:
+            txns, found = _rows_from_table(_merge_repeated_headers(table_rows))
+            if found and txns:
+                return txns
+
+        # 2) Fall back to reading text lines.
+        lines = []
+        for page in pdf.pages:
+            lines.extend((page.extract_text() or '').splitlines())
+
+    if not any(line.strip() for line in lines):
+        raise StatementError('No readable text found in this PDF. It may be a scanned image.')
+    txns = _rows_from_text_lines(lines)
+    if not txns:
+        raise StatementError('Could not find any transactions in this PDF. Try downloading the statement '
+                             'as Excel/CSV from your bank instead.')
+    return txns
+
+
+def _merge_repeated_headers(rows):
+    """Tables split across pages repeat the header; keep only the first one."""
+    out, header = [], None
+    for row in rows:
+        if header is None and _map_headers(['' if c is None else c for c in row]):
+            header = [_norm(c) for c in row]
+            out.append(row)
+        elif header is not None and [_norm(c) for c in row] == header:
+            continue
+        else:
+            out.append(row)
+    return out
+
+
+_SKIP_LINE = re.compile(r'OPENING BALANCE|CLOSING BALANCE|BALANCE B/F|BALANCE FORWARD|BROUGHT FORWARD|'
+                        r'CARRIED FORWARD|STATEMENT SUMMARY|TOTAL\b|PAGE \d', re.IGNORECASE)
+
+
+def _rows_from_text_lines(lines):
+    """Parse lines like '01/11/2026 UPI/SWIGGY/... 450.00 12,345.67'.
+
+    The last amount on a line is taken as the running balance and the one
+    before it as the transaction amount; whether it was a debit or a credit is
+    worked out from how the balance changed.
+    """
+    transactions = []
+    prev_balance = None
+    current = None
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        upper = line.upper()
+        if 'OPENING BALANCE' in upper or 'BALANCE B/F' in upper or 'BROUGHT FORWARD' in upper:
+            amounts = _AMOUNT.findall(line)
+            if amounts:
+                prev_balance = parse_amount(amounts[-1])[0]
+            current = None
+            continue
+        if _SKIP_LINE.search(line):
+            current = None
+            continue
+
+        m = _DATE_TOKEN.match(line)
+        txn_date = parse_date(m.group(1)) if m else None
+        if txn_date is None:
+            # Continuation of the previous narration (only short text lines).
+            if current is not None and not _AMOUNT.search(line) and len(line) < 80:
+                current['description'] = f"{current['description']} {line}".strip()
+            continue
+
+        rest = line[m.end():].strip()
+        # Drop a second (value) date right after the first.
+        m2 = _DATE_TOKEN.match(rest)
+        if m2 and parse_date(m2.group(1)):
+            rest = rest[m2.end():].strip()
+
+        amounts = list(_AMOUNT.finditer(rest))
+        if not amounts:
+            current = None
+            continue
+        description = rest[:amounts[0].start()].strip(' -|')
+        values = [parse_amount(a.group(0)) for a in amounts]
+
+        if len(values) >= 2:
+            amount, hint = values[-2]
+            balance = values[-1][0]
+        else:
+            (amount, hint), balance = values[0], None
+        if amount is None:
+            continue
+
+        if hint in ('cr', 'dr'):
+            is_credit = hint == 'cr'
+        elif balance is not None and prev_balance is not None:
+            is_credit = balance > prev_balance
+        else:
+            is_credit = bool(re.search(r'\b(CREDIT|SALARY|REFUND|INTEREST|INT\.PD|CASHBACK|REVERSAL)\b', upper))
+        if balance is not None:
+            prev_balance = balance
+
+        current = {
+            'date': txn_date,
+            'description': re.sub(r'\s+', ' ', description) or 'Bank transaction',
+            'amount': abs(amount),
+            'type': 'income' if is_credit else 'expense',
+        }
+        transactions.append(current)
+    return transactions
+
+
+def parse_statement(file_obj, filename, password=None):
+    name = (filename or '').lower()
+    if name.endswith('.xlsx') or name.endswith('.xlsm'):
+        txns = _parse_excel(file_obj)
+    elif name.endswith('.xls'):
+        txns = _parse_xls(file_obj)
+    elif name.endswith('.csv'):
+        txns = _parse_csv(file_obj)
+    elif name.endswith('.pdf'):
+        txns = _parse_pdf(file_obj, password)
+    else:
+        raise StatementError('Please upload a PDF, Excel (.xlsx) or CSV bank statement.')
+    txns = [t for t in txns if t['amount'] > 0]
+    if not txns:
+        raise StatementError('No transactions were found in this file.')
+    return txns

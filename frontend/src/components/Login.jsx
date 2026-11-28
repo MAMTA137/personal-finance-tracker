@@ -1,0 +1,123 @@
+import { useState } from 'react'
+import { API_BASE_URL } from '../config'
+
+const Login = ({ onSwitchToRegister, onLogin }) => {
+    const [formData, setFormData] = useState({
+        email: '',
+        password: ''
+    })
+    const [loading, setLoading] = useState(false)
+    const [error, setError] = useState('')
+
+    const handleChange = (e) => {
+        setFormData({
+            ...formData,
+            [e.target.name]: e.target.value
+        })
+    }
+
+    const handleSubmit = async (e) => {
+        e.preventDefault()
+        setLoading(true)
+        setError('')
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(formData)
+            })
+
+            const data = await response.json()
+
+            if (response.ok) {
+                onLogin(data.user, data)
+            } else {
+                setError(data.message || 'Login failed')
+            }
+        } catch {
+            setError('Network error. Please try again.')
+        }
+
+        setLoading(false)
+    }
+
+    return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4">
+            <div className="max-w-md w-full space-y-8 bg-white p-8 rounded-3xl shadow-lg border border-slate-200">
+                <div>
+                    <h2 className="mt-6 text-center text-3xl font-extrabold text-slate-900">
+                        Sign in to your account
+                    </h2>
+                    <p className="mt-2 text-center text-sm text-slate-500">
+                        Personal Finance Tracker
+                    </p>
+                </div>
+                <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
+                    <div className="space-y-4">
+                        <div>
+                            <label htmlFor="email" className="block text-sm font-medium text-slate-700">
+                                Email address
+                            </label>
+                            <input
+                                id="email"
+                                name="email"
+                                type="email"
+                                required
+                                className="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-400"
+                                placeholder="Enter your email"
+                                value={formData.email}
+                                onChange={handleChange}
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="password" className="block text-sm font-medium text-slate-700">
+                                Password
+                            </label>
+                            <input
+                                id="password"
+                                name="password"
+                                type="password"
+                                required
+                                className="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm bg-white text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-400"
+                                placeholder="Enter your password"
+                                value={formData.password}
+                                onChange={handleChange}
+                            />
+                        </div>
+                    </div>
+
+                    {error && (
+                        <div className="text-red-500 text-sm text-center">
+                            {error}
+                        </div>
+                    )}
+
+                    <div>
+                        <button
+                            type="submit"
+                            disabled={loading}
+                            className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-slate-900 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            {loading ? 'Signing in...' : 'Sign in'}
+                        </button>
+                    </div>
+
+                    <div className="text-center">
+                        <button
+                            type="button"
+                            onClick={onSwitchToRegister}
+                            className="text-slate-500 hover:text-slate-900 text-sm"
+                        >
+                            Don't have an account? Sign up
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    )
+}
+
+export default Login

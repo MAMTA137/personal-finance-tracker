@@ -1,0 +1,235 @@
+import { useEffect, useMemo, useState } from 'react'
+import ConfirmModal from './ConfirmModal'
+import RankedBars from './RankedBars'
+import { API_BASE_URL } from '../config'
+import { downloadReport } from '../utils/reports'
+import { formatDay, formatINR } from '../utils/format'
+
+// The full analysis of one saved statement upload.
+const StatementDetail = ({ token, importId, onBack, onDeleted }) => {
+    const [data, setData] = useState(null)
+    const [error, setError] = useState('')
+    const [categoryFilter, setCategoryFilter] = useState(null)
+    const [typeFilter, setTypeFilter] = useState('all')
+    const [downloading, setDownloading] = useState(false)
+    const [confirmDelete, setConfirmDelete] = useState(false)
+    const [deleting, setDeleting] = useState(false)
+
+    useEffect(() => {
+        let cancelled = false
+        const load = async () => {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/v1/imports/${importId}`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                })
+                const json = await response.json()
+                if (cancelled) return
+                if (response.ok) setData(json)
+                else setError(json.message || 'Could not load this statement')
+            } catch (err) {
+                console.error('Loading statement failed:', err)
+                if (!cancelled) setError('Network error while loading this statement')
+            }
+        }
+        load()
+        return () => { cancelled = true }
+    }, [token, importId])
+
+    const visibleTransactions = useMemo(() => {
+        if (!data) return []
+        return data.transactions.filter((t) =>
+            (!categoryFilter || (t.type === 'expense' && t.category === categoryFilter)) &&
+            (typeFilter === 'all' || t.type === typeFilter))
+    }, [data, categoryFilter, typeFilter])
+
+    const handleDownload = async () => {
+        setDownloading(true)
+        setError(await downloadReport(token, data))
+        setDownloading(false)
+    }
+
+    const handleDelete = async () => {
+        setDeleting(true)
+        try {
+            const response = await fetch(`${API_BASE_URL}/api/v1/imports/${importId}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` },
+            })
+            const json = await response.json()
+            if (!response.ok) {
+                setError(json.message || 'Could not delete this statement')
+                setConfirmDelete(false)
+                return
+            }
+            onDeleted?.(`Deleted ${data.period} (${json.deleted_transactions} transactions).`)
+        } catch (err) {
+            console.error('Delete failed:', err)
+            setError('Network error while deleting')
+        } finally {
+            setDeleting(false)
+        }
+    }
+
+    const backLink = (
+        <button onClick={onBack} className="mb-4 text-sm font-medium text-slate-600 hover:text-slate-900">
+            ← All statements
+        </button>
+    )
+
+    if (!data) {
+        return (
+            <div>
+                {backLink}
+                <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    {error ? <p className="text-sm text-red-600">{error}</p> : <p className="text-sm text-slate-500">Loading…</p>}
+                </div>
+            </div>
+        )
+    }
+
+    const net = data.received - data.spent
+
+    return (
+        <div>
+            {backLink}
+
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
+                <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                    <div className="min-w-0">
+                        <p className="text-sm text-slate-500">Statement period</p>
+                        <h2 className="text-2xl font-semibold text-slate-900">{data.period}</h2>
+                        <p className="mt-1 truncate text-sm text-slate-500" title={data.files.join(', ')}>
+                            {data.files.join(', ')}
+                            {data.imported_at && <> · saved {formatDay(data.imported_at)}</>}
+                        </p>
+                    </div>
+                    <div className="flex gap-2">
+                        <button
+                            onClick={handleDownload}
+                            disabled={downloading}
+                            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:border-slate-500 disabled:text-slate-400"
+                        >
+                            {downloading ? 'Preparing…' : 'Download report'}
+                        </button>
+                        <button
+                            onClick={() => setConfirmDelete(true)}
+                            className="rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:border-red-400 hover:bg-red-50"
+                        >
+                            Delete
+                        </button>
+                    </div>
+                </div>
+                {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+
+                <dl className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+                    <div className="rounded-lg bg-slate-50 p-4">
+                        <dt className="text-sm text-slate-500">Money out</dt>
+                        <dd className="text-2xl font-semibold text-slate-900">₹{formatINR(data.spent)}</dd>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-4">
+                        <dt className="text-sm text-slate-500">Money in</dt>
+                        <dd className="text-2xl font-semibold text-green-700">₹{formatINR(data.received)}</dd>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-4">
+                        <dt className="text-sm text-slate-500">Net</dt>
+                        <dd className={`text-2xl font-semibold ${net < 0 ? 'text-red-600' : 'text-green-700'}`}>
+                            {net < 0 ? '−' : '+'}₹{formatINR(Math.abs(net))}
+                        </dd>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 p-4">
+                        <dt className="text-sm text-slate-500">Transactions</dt>
+                        <dd className="text-2xl font-semibold text-slate-900">{data.count}</dd>
+                    </div>
+                </dl>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 mb-6 lg:grid-cols-2">
+                <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h3 className="text-lg font-semibold text-slate-900">Where your money went</h3>
+                    <p className="mb-3 text-sm text-slate-500">Spending by category. Click one to see its transactions.</p>
+                    <RankedBars items={data.by_category} selected={categoryFilter} onSelect={setCategoryFilter} />
+                </div>
+                <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                    <h3 className="text-lg font-semibold text-slate-900">Top people & places</h3>
+                    <p className="mb-3 text-sm text-slate-500">The 10 payees you spent the most with.</p>
+                    <RankedBars items={data.top_payees} unitLabel="payment" />
+                </div>
+            </div>
+
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <h3 className="text-lg font-semibold text-slate-900">
+                        Transactions <span className="text-sm font-normal text-slate-500">({visibleTransactions.length})</span>
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {categoryFilter && (
+                            <button
+                                onClick={() => setCategoryFilter(null)}
+                                className="rounded-full bg-slate-900 px-3 py-1 text-sm text-white"
+                                aria-label={`Clear filter ${categoryFilter}`}
+                            >
+                                {categoryFilter} ×
+                            </button>
+                        )}
+                        {[['all', 'All'], ['expense', 'Money out'], ['income', 'Money in']].map(([key, label]) => (
+                            <button
+                                key={key}
+                                onClick={() => setTypeFilter(key)}
+                                className={`rounded-full px-3 py-1 text-sm ${typeFilter === key ? 'bg-slate-200 text-slate-900' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="min-w-full text-sm">
+                        <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+                            <tr>
+                                <th className="px-3 py-2">Date</th>
+                                <th className="px-3 py-2">Paid to / from</th>
+                                <th className="px-3 py-2">Category</th>
+                                <th className="px-3 py-2 text-right">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                            {visibleTransactions.length === 0 ? (
+                                <tr><td colSpan={4} className="px-3 py-6 text-center text-slate-500">No transactions match this filter.</td></tr>
+                            ) : visibleTransactions.map((t) => (
+                                <tr key={t.id}>
+                                    <td className="px-3 py-2 whitespace-nowrap text-slate-600">{formatDay(t.date)}</td>
+                                    <td className="px-3 py-2 max-w-xs">
+                                        <p className="font-medium text-slate-900">{t.merchant}</p>
+                                        <p className="truncate text-xs text-slate-400" title={t.description}>{t.description}</p>
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                        <span className="inline-flex items-center gap-1.5 text-slate-700">
+                                            <span className="h-2.5 w-2.5 rounded-full" style={{ background: data.colors[t.category] || '#94a3b8' }} />
+                                            {t.category}
+                                        </span>
+                                    </td>
+                                    <td className={`px-3 py-2 text-right font-medium whitespace-nowrap tabular-nums ${t.type === 'income' ? 'text-green-700' : 'text-slate-900'}`}>
+                                        {t.type === 'income' ? '+' : '−'}₹{formatINR(t.amount)}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <ConfirmModal
+                isOpen={confirmDelete}
+                title="Delete this statement?"
+                message={`This removes all ${data.count} transactions from ${data.period} (₹${formatINR(data.spent)} spent) that this upload added. Your saved category rules are kept. This can't be undone.`}
+                confirmText={deleting ? 'Deleting…' : 'Delete'}
+                isDangerous
+                onConfirm={handleDelete}
+                onCancel={() => setConfirmDelete(false)}
+            />
+        </div>
+    )
+}
+
+export default StatementDetail

@@ -1,0 +1,2 @@
+# Core backend: the list lives in the project root so Vercel can find it.
+-r ../requirements.txt

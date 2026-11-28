@@ -1,0 +1,312 @@
+import { useEffect, useState } from 'react'
+import CategoryManager from './CategoryManager'
+import AddExpense from './AddExpense'
+import ExpenseList from './ExpenseList'
+import StatementImport from './StatementImport'
+import StatementHistory from './StatementHistory'
+import StatementDetail from './StatementDetail'
+import { API_BASE_URL } from '../config'
+
+const TABS = [
+    ['dashboard', 'Dashboard'],
+    ['upload', 'Upload'],
+    ['history', 'History'],
+]
+
+// Reads "#history/12" -> { tab: 'history', importId: 12 }
+const readHash = () => {
+    const [tab, id] = window.location.hash.replace(/^#/, '').split('/')
+    return {
+        tab: TABS.some(([key]) => key === tab) ? tab : 'dashboard',
+        importId: tab === 'history' && Number(id) ? Number(id) : null,
+    }
+}
+
+const Dashboard = ({ user, token, onLogout }) => {
+    const [route, setRoute] = useState(readHash)
+    const [historyNotice, setHistoryNotice] = useState('')
+
+    useEffect(() => {
+        const onHashChange = () => setRoute(readHash())
+        window.addEventListener('hashchange', onHashChange)
+        return () => window.removeEventListener('hashchange', onHashChange)
+    }, [])
+
+    // Adds a browser history entry, so the Back button returns to the previous tab.
+    const navigate = (tab, importId = null) => {
+        window.history.pushState(null, '', `#${importId ? `${tab}/${importId}` : tab}`)
+        setRoute(readHash())
+        window.scrollTo(0, 0)
+    }
+    const [refreshTrigger, setRefreshTrigger] = useState(0)
+    const [summary, setSummary] = useState({
+        totalSpent: 0,
+        monthlySpent: 0,
+        highestCategory: 'N/A',
+        transactions: 0
+    })
+    const [summaryError, setSummaryError] = useState('')
+    const [categoryData, setCategoryData] = useState([])
+    const [dailyData, setDailyData] = useState({ labels: [], values: [] })
+    const [recentTransactions, setRecentTransactions] = useState([])
+
+    const handleExpenseAdded = () => {
+        setRefreshTrigger(prev => prev + 1)
+    }
+
+    const handleExpenseDeleted = () => {
+        setRefreshTrigger(prev => prev + 1)
+    }
+
+    const handleCategoryAdded = () => {
+        setRefreshTrigger(prev => prev + 1)
+    }
+
+    useEffect(() => {
+        if (!token) return
+
+        const fetchSummary = async () => {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/v1/dashboard`, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    }
+                })
+
+                if (response.ok) {
+                    const data = await response.json()
+                    setSummary(data)
+                    setSummaryError('')
+                } else {
+                    setSummaryError('Unable to load dashboard summary')
+                }
+            } catch (error) {
+                setSummaryError('Network error while loading summary')
+                console.error('Error fetching dashboard summary:', error)
+            }
+        }
+
+        const fetchAnalytics = async () => {
+            try {
+                const [categoryResponse, dailyResponse, recentResponse] = await Promise.all([
+                    fetch(`${API_BASE_URL}/api/v1/analytics/category`, {
+                        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+                    }),
+                    fetch(`${API_BASE_URL}/api/v1/analytics/daily`, {
+                        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+                    }),
+                    fetch(`${API_BASE_URL}/api/v1/analytics/recent`, {
+                        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+                    })
+                ])
+
+                if (categoryResponse.ok) {
+                    const categoryJson = await categoryResponse.json()
+                    setCategoryData(categoryJson.categories || [])
+                }
+
+                if (dailyResponse.ok) {
+                    const dailyJson = await dailyResponse.json()
+                    setDailyData(dailyJson)
+                }
+
+                if (recentResponse.ok) {
+                    const recentJson = await recentResponse.json()
+                    setRecentTransactions(recentJson.transactions || [])
+                }
+            } catch (error) {
+                console.error('Error fetching analytics:', error)
+            }
+        }
+
+        fetchSummary()
+        fetchAnalytics()
+    }, [token, refreshTrigger])
+
+    return (
+        <div className="min-h-screen bg-slate-50 text-slate-900">
+            <header className="bg-white border-b border-slate-200 shadow-sm">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <div className="flex justify-between items-center py-4">
+                        <h1 className="text-2xl font-bold text-slate-900">
+                            Personal Finance Tracker
+                        </h1>
+                        <div className="flex items-center space-x-4">
+                            <span className="text-slate-600">
+                                Welcome, {user?.email}
+                            </span>
+                            <button
+                                onClick={onLogout}
+                                className="px-4 py-2 border border-slate-300 rounded-md text-slate-700 hover:text-slate-900 hover:border-slate-500 transition-colors"
+                            >
+                                Logout
+                            </button>
+                        </div>
+                    </div>
+                    <nav className="-mb-px flex gap-6" aria-label="Sections">
+                        {TABS.map(([key, label]) => (
+                            <button
+                                key={key}
+                                onClick={() => { setHistoryNotice(''); navigate(key) }}
+                                aria-current={route.tab === key ? 'page' : undefined}
+                                className={`border-b-2 px-1 pb-3 text-sm font-medium ${route.tab === key
+                                    ? 'border-slate-900 text-slate-900'
+                                    : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </nav>
+                </div>
+            </header>
+
+            <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+                <div className="px-4 py-6 sm:px-0">
+                    {route.tab === 'upload' && (
+                        <StatementImport
+                            token={token}
+                            onImported={(importId) => {
+                                setRefreshTrigger(prev => prev + 1)
+                                if (importId) navigate('history', importId)
+                            }}
+                        />
+                    )}
+
+                    {route.tab === 'history' && (route.importId ? (
+                        <StatementDetail
+                            key={route.importId}
+                            token={token}
+                            importId={route.importId}
+                            onBack={() => navigate('history')}
+                            onDeleted={(msg) => {
+                                setHistoryNotice(msg)
+                                setRefreshTrigger(prev => prev + 1)
+                                navigate('history')
+                            }}
+                        />
+                    ) : (
+                        <StatementHistory
+                            key={historyNotice}
+                            token={token}
+                            refreshTrigger={refreshTrigger}
+                            notice={historyNotice}
+                            onOpen={(importId) => { setHistoryNotice(''); navigate('history', importId) }}
+                            onChanged={() => setRefreshTrigger(prev => prev + 1)}
+                        />
+                    ))}
+
+                    {route.tab === 'dashboard' && (<>
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+                            <p className="text-sm font-medium text-slate-500">Total Expenses</p>
+                            <p className="text-2xl font-semibold text-slate-900">₹{summary.totalSpent.toFixed(2)}</p>
+                        </div>
+                        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+                            <p className="text-sm font-medium text-slate-500">Current Month Expenses</p>
+                            <p className="text-2xl font-semibold text-slate-900">₹{summary.monthlySpent.toFixed(2)}</p>
+                        </div>
+                        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+                            <p className="text-sm font-medium text-slate-500">Highest Category</p>
+                            <p className="text-2xl font-semibold text-slate-900">{summary.highestCategory}</p>
+                        </div>
+                        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+                            <p className="text-sm font-medium text-slate-500">Number of Transactions</p>
+                            <p className="text-2xl font-semibold text-slate-900">{summary.transactions}</p>
+                        </div>
+                    </div>
+                    {summaryError && (
+                        <div className="mb-4 text-sm text-red-600">{summaryError}</div>
+                    )}
+
+                    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 xl:col-span-2">
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="text-lg font-semibold text-slate-900">Spending by Category</h2>
+                                <span className="text-sm text-slate-500">This month</span>
+                            </div>
+                            <div className="space-y-3">
+                                {categoryData.length === 0 ? (
+                                    <p className="text-sm text-slate-500">No expense data yet.</p>
+                                ) : categoryData.map((item, index) => (
+                                    <div key={item.name}>
+                                        <div className="flex justify-between text-sm text-slate-700 mb-1">
+                                            <span>{item.name}</span>
+                                            <span>₹{item.amount.toFixed(2)} • {item.percentage}%</span>
+                                        </div>
+                                        <div className="h-2 rounded-full bg-slate-100">
+                                            <div
+                                                className="h-2 rounded-full"
+                                                style={{
+                                                    width: `${Math.max(item.percentage, 8)}%`,
+                                                    background: ['#2563eb', '#10b981', '#8b5cf6', '#f59e0b', '#ef4444'][index % 5]
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="text-lg font-semibold text-slate-900">Daily Spending</h2>
+                                <span className="text-sm text-slate-500">Last 7 days</span>
+                            </div>
+                            <div className="flex items-end gap-2 h-40 mt-4">
+                                {dailyData.values.length === 0 ? (
+                                    <p className="text-sm text-slate-500">No daily data yet.</p>
+                                ) : dailyData.values.map((value, index) => (
+                                    <div key={dailyData.labels[index]} className="flex-1 flex flex-col items-center gap-2">
+                                        <div className="w-full rounded-t-md bg-slate-900" style={{ height: `${Math.max((value / Math.max(...dailyData.values, 1)) * 100, 8)}%` }} />
+                                        <span className="text-xs text-slate-500">{dailyData.labels[index]}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+                        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 xl:col-span-2">
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="text-lg font-semibold text-slate-900">Recent Transactions</h2>
+                                <span className="text-sm text-slate-500">Latest 5</span>
+                            </div>
+                            <div className="space-y-3">
+                                {recentTransactions.length === 0 ? (
+                                    <p className="text-sm text-slate-500">No recent expenses yet.</p>
+                                ) : recentTransactions.map((transaction) => (
+                                    <div key={transaction.id} className="flex items-center justify-between border-b border-slate-100 pb-3 last:border-b-0 last:pb-0">
+                                        <div>
+                                            <p className="font-medium text-slate-900">{transaction.description}</p>
+                                            <p className="text-sm text-slate-500">{transaction.category?.name || 'Uncategorized'} • {new Date(transaction.date).toLocaleDateString()}</p>
+                                        </div>
+                                        <span className="font-semibold text-slate-900">₹{transaction.amount.toFixed(2)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="bg-gradient-to-br from-slate-900 to-slate-700 rounded-xl shadow-sm p-6 text-white">
+                            <h2 className="text-lg font-semibold mb-3">Dashboard Overview</h2>
+                            <p className="text-sm text-slate-300">Track your spending patterns, review recent activity, and keep your categories organized from one place.</p>
+                        </div>
+                    </div>
+
+                    {/* Category Manager */}
+                    <CategoryManager token={token} onCategoryAdded={handleCategoryAdded} />
+
+                    {/* Add Expense Form */}
+                    <AddExpense token={token} onExpenseAdded={handleExpenseAdded} />
+
+                    {/* Expense List */}
+                    <ExpenseList token={token} refreshTrigger={refreshTrigger} onExpenseDeleted={handleExpenseDeleted} />
+                    </>)}
+                </div>
+            </main>
+        </div>
+    )
+}
+
+export default Dashboard
