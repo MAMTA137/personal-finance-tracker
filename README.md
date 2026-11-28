@@ -1,43 +1,158 @@
 # Personal Finance Tracker
 
-Upload your monthly bank or UPI statements and see where your money went. The app
-reads PDF, Excel and CSV statements, sorts every transaction into a category, and
-keeps a history of each month you upload, with downloadable Excel reports.
+Upload your monthly bank or UPI statements and see where your money went: every transaction
+sorted into a category, a breakdown of your spending, and a history of every month you upload.
 
-Built for Indian bank statements and UPI app histories (HDFC, ICICI, SBI, Paytm/PhonePe-style
-exports), but the parser understands most statements with a date, description and amount.
+## Why I built this
 
-## Features
+For a long time I tracked my expenses in an Excel sheet, because I like knowing where my money
+goes. But writing down every expense, every day, got messy and turned into too much work.
 
-- **Statement upload** – PDF (including password-protected bank PDFs), Excel (`.xlsx`) and CSV.
-  Upload statements from several accounts at once.
-- **Automatic categorization** into 17 categories: Food & Dining, Groceries, Shopping,
-  Bills & Recharges, Rent, Transport & Travel, Entertainment & Subscriptions, Health,
-  Personal Care, Loan EMI, Credit Card Payment, Investments, Friends & Family,
-  To a Person, Cash Withdrawal, Income, Other.
-- **Review before saving** – every transaction is shown with its suggested category;
-  fix anything that's wrong.
-- **Learns from your corrections** – change a merchant's category once and future uploads
-  use it automatically.
-- **Duplicate protection** – flags transactions already saved, and the same payment
-  appearing in two uploaded statements (e.g. a UPI app history and the bank statement).
-- **History** – every saved upload with the dates it covers, money in / out, spending by
-  category, top payees and all transactions. Download an Excel report or delete an upload.
-- **Accounts** – each user's data is private to their login.
+So I thought: what if I could just upload my bank statement at the end of the month and
+immediately see the analysis? That's how this app started. You upload your statement (or
+several, if you have more than one account), check the categories it suggests, and you get
+your month's spending without typing anything in.
 
-## How categorization works
+## What it does
 
-Each transaction goes through these steps; the first one that matches wins:
+- **Upload statements** – PDF (including password-protected bank PDFs), Excel (`.xlsx`) and CSV.
+  Works with Indian bank statements and UPI app histories (HDFC, ICICI, SBI, Paytm/PhonePe-style
+  exports). Upload statements from different accounts together.
+- **Automatic categories** – Food & Dining, Groceries, Shopping, Bills & Recharges, Rent,
+  Transport & Travel, Entertainment & Subscriptions, Health, Personal Care, Loan EMI,
+  Credit Card Payment, Investments, Friends & Family, To a Person, Cash Withdrawal, Income, Other.
+- **Your own categories** – add any category you like (see [Make it yours](#make-it-yours)).
+- **Review before saving** – every transaction is shown with its suggested category; fix anything.
+- **It remembers your corrections** – change a shop or person's category once, and every future
+  upload uses it.
+- **No double counting** – transactions you already saved, or that appear in two of the uploaded
+  statements, are flagged and left out.
+- **History** – each saved upload with its date range, money in / out, spending by category,
+  top people & places you paid, and every transaction. Download an Excel report or delete it.
+- **Private accounts** – each person logs in and sees only their own data.
 
-1. **Your saved corrections** (learned from the review screen)
-2. **Built-in rules** – 300+ Indian merchant names and patterns (Swiggy, Zepto, BESCOM, IRCTC, EMI, ATM…)
-3. **Person detection** – payments to a person's name go to *To a Person* for you to decide
-4. **Optional local AI model** (off by default) –
-   [`SahilGoel/indian-txn-classifier`](https://huggingface.co/SahilGoel/indian-txn-classifier),
-   a LoRA adapter on [`Qwen/Qwen2.5-0.5B`](https://huggingface.co/Qwen/Qwen2.5-0.5B), for unknown shops.
-   Without it, unknown shops are marked *Needs review*.
+## How the categorization works
 
-Money received is categorized as *Income* unless you've saved a different rule for that payer.
+Each transaction goes through these steps, and the first one that knows the answer wins:
+
+1. **Your saved corrections** – anything you've fixed before.
+2. **Built-in rules** – 300+ Indian merchant names and patterns (Swiggy, Zepto, BESCOM, IRCTC,
+   Netflix, EMI, ATM withdrawals…).
+3. **Person detection** – a payment to someone's name goes to *To a Person*, so you can decide
+   whether it was a friend, family, or a small shop.
+4. **Optional AI model** – for shops none of the above recognise (details below).
+   When it's switched off, those shops are marked *Needs review* and you pick the category once.
+
+Money you receive is marked *Income* unless you've told the app otherwise for that payer.
+
+## The AI model
+
+An optional, small AI model can guess the category of unknown shop names. It runs **on your own
+computer or server**; nothing is sent to an outside AI service.
+
+| | |
+|---|---|
+| Model | [`SahilGoel/indian-txn-classifier`](https://huggingface.co/SahilGoel/indian-txn-classifier) – trained to classify Indian bank transactions (UPI, NEFT, IMPS) · [source code](https://github.com/The-Great-One/indian-txn-classifier) |
+| Built on | [`Qwen/Qwen2.5-0.5B`](https://huggingface.co/Qwen/Qwen2.5-0.5B) – a 0.5-billion-parameter language model by the Qwen team (Alibaba) |
+| Type | LoRA adapter (a small add-on, ~4 MB) applied on top of the base model (~1 GB) |
+| Licences | MIT (classifier), Apache 2.0 (Qwen) |
+| Versions used | classifier `4bf4772603ab7abec9e814500973a880d1235a1a`, Qwen `060db6499f32faf8b98477b0a26969ef7d8b9987` (pinned in [`backend/txn_classifier.py`](backend/txn_classifier.py)) |
+| Runs with | PyTorch, Hugging Face Transformers and PEFT |
+| Needs | ~2 GB of RAM; downloads ~1 GB the first time |
+
+It is **off by default** and isn't used on the hosted (Vercel) version, which is too small for it.
+In practice the rules and your corrections handle almost everything. To switch it on locally:
+
+```bash
+cd backend
+pip install -r requirements-ai.txt
+# in backend/.env
+ENABLE_AI_MODEL=true
+```
+
+## Run it on your own computer
+
+You can clone this project and run it on your own machine. You need **Python 3.10+**,
+**Node.js 20.19+ or 22.12+**, and a free **Supabase** database (or a local SQLite file, see step 3).
+
+**1. Get the code**
+
+```bash
+git clone https://github.com/MAMTA137/personal-finance-tracker.git
+cd personal-finance-tracker
+```
+
+**2. Create a free Supabase database and copy its link**
+
+1. Sign up / log in at [supabase.com](https://supabase.com).
+2. Create an **organization** (any name; the free plan is fine).
+3. Click **New project**: give it a name, set a **database password** (letters and numbers only is
+   easiest) and choose the region closest to you. Wait a minute while it's created.
+4. In the project, click **Connect** (top of the page) and choose **Transaction pooler**.
+5. Copy the connection string and replace `[YOUR-PASSWORD]` with the database password from step 3.
+   It looks like:
+   `postgresql://postgres.abcdefgh:YOUR_PASSWORD@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`
+
+The app creates its tables automatically the first time it runs.
+
+**3. Set up the backend**
+
+```bash
+cd backend
+python3 -m venv venv
+source venv/bin/activate              # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Open `backend/.env` and fill in:
+
+- `DATABASE_URL` – the Supabase link from step 2.
+  *(No Supabase? Use `sqlite:///finance_tracker.db` to keep everything in a local file.)*
+- `JWT_SECRET_KEY` – any long random text. Generate one with
+  `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`
+
+Start it:
+
+```bash
+python app.py                         # runs on http://127.0.0.1:5000
+```
+
+**4. Set up the frontend** (in a second terminal)
+
+```bash
+cd frontend
+npm install
+cp .env.example .env.development
+npm run dev                           # open http://localhost:5173
+```
+
+**5. Use it** – register an account, go to **Upload**, add your statement, review the categories
+and save. Your analysis appears under **History**.
+
+## Make it yours
+
+- **Add your own categories** – on the **Dashboard** tab, in the **Categories** box, click
+  **+ Add Category** and give it a name, an optional description and a colour (for example
+  *Pets*, *Gym*, *Kids' school*). It appears in the category list when you review an upload.
+- **Teach it your spending** – when reviewing an upload, change any category; the app remembers
+  that shop or person from then on. If you pay the same person every day (say, a tea stall), set
+  them once and you're done.
+- **Edit the built-in rules** – if you run your own copy, the merchant rules are plain lists in
+  [`backend/categorizer.py`](backend/categorizer.py) (`_RULES`), and the built-in category list is
+  `CATEGORIES` in the same file. Add your local shops there to have them recognised for everyone.
+
+## Put it online (Vercel + Supabase)
+
+1. Fork or push this repository to your GitHub account.
+2. In [Vercel](https://vercel.com), click **Add New → Project** and import the repository.
+   Keep the root directory as `./` – [`vercel.json`](vercel.json) builds the frontend and serves the
+   backend under `/api`.
+3. Add two **Environment Variables**: `DATABASE_URL` (Supabase *Transaction pooler* link) and
+   `JWT_SECRET_KEY` (a long random value).
+4. Click **Deploy**, open your site and register.
+
+Uploads on Vercel are limited to about 4.5 MB per request; the app warns you before larger uploads.
 
 ## Tech stack
 
@@ -45,86 +160,33 @@ Money received is categorized as *Income* unless you've saved a different rule f
 |---|---|
 | Frontend | React 19, Vite, Tailwind CSS |
 | Backend | Python, Flask, Flask-JWT-Extended, SQLAlchemy |
-| Database | PostgreSQL (Supabase) in production, SQLite for local development |
-| Statement parsing | pdfplumber, openpyxl |
-| Hosting | Vercel (frontend + backend as a Python function) |
+| Database | PostgreSQL (Supabase), or SQLite locally |
+| Reading statements | pdfplumber, openpyxl |
+| Optional AI | PyTorch, Transformers, PEFT |
+| Hosting | Vercel (website + backend as a Python function) |
 
 ## Project structure
 
 ```
-├── api/index.py          # Vercel entry point for the Flask backend
-├── vercel.json           # Vercel build + /api routing
-├── requirements.txt      # Backend dependencies (used by Vercel)
+├── api/index.py             # Vercel entry point for the backend
+├── vercel.json              # Vercel build and /api routing
+├── requirements.txt         # Backend dependencies (used by Vercel)
 ├── backend/
-│   ├── app.py            # Flask API: auth, expenses, upload preview/confirm, history, reports
+│   ├── app.py               # API: login, expenses, upload preview/save, history, reports
 │   ├── statement_parser.py  # Reads PDF / Excel / CSV statements
-│   ├── categorizer.py    # Rules, person detection, learned corrections, duplicate matching
-│   ├── report.py         # Excel report builder
-│   ├── models.py         # Database tables
-│   ├── txn_classifier.py # Optional local AI model
-│   └── test_*.py         # Tests
-└── frontend/
-    └── src/components/   # Dashboard, Upload, History and other screens
+│   ├── categorizer.py       # Categories, merchant rules, person detection, duplicate matching
+│   ├── report.py            # Excel report
+│   ├── models.py            # Database tables
+│   ├── txn_classifier.py    # Optional AI model
+│   └── test_*.py            # Tests: python -m unittest test_dashboard test_statement_import
+└── frontend/src/components/ # Dashboard, Upload and History screens
 ```
-
-## Run it locally
-
-Requirements: Python 3.10+, Node.js 20+.
-
-**Backend**
-
-```bash
-cd backend
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt          # optional AI model: pip install -r requirements-ai.txt
-cp .env.example .env                     # then fill in the values (see below)
-python app.py                            # http://127.0.0.1:5000
-```
-
-**Frontend** (in a second terminal)
-
-```bash
-cd frontend
-npm install
-cp .env.example .env.development
-npm run dev                              # http://localhost:5173
-```
-
-**Tests**
-
-```bash
-cd backend && python -m unittest test_dashboard test_statement_import
-```
-
-The tests always use a temporary SQLite database, never the one in `.env`.
-
-## Configuration
-
-Backend settings live in `backend/.env` (template: [`backend/.env.example`](backend/.env.example)):
-
-| Variable | Description |
-|---|---|
-| `DATABASE_URL` | Postgres connection string (Supabase → **Connect** → *Transaction pooler*), or `sqlite:///finance_tracker.db` for a local file |
-| `JWT_SECRET_KEY` | Long random secret for signing logins: `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` |
-| `FRONTEND_ORIGINS` | Comma-separated browser origins allowed to call the API (local development) |
-| `FLASK_DEBUG` | `true` for local development only |
-| `ENABLE_AI_MODEL` | `true` to use the optional AI model (needs `requirements-ai.txt` and ~2 GB RAM) |
-
-The frontend's only setting, `VITE_API_URL`, is for local development; the deployed site
-calls its own `/api`.
-
-## Deploy (Vercel + Supabase)
-
-1. **Database** – create a [Supabase](https://supabase.com) project. Under **Connect**, copy
-   the *Transaction pooler* connection string (port 6543) and insert your database password.
-2. **App** – in [Vercel](https://vercel.com), import this repository. Keep the root directory as
-   the repository root (`vercel.json` builds the frontend and serves the backend under `/api`).
-3. **Environment variables** in Vercel: `DATABASE_URL` and `JWT_SECRET_KEY`.
-4. Deploy, open the site and register. Tables are created automatically on first use.
-
-Vercel accepts uploads of up to ~4.5 MB per request; the app warns before larger uploads.
 
 ## Privacy
 
-Statements are processed by your own backend and stored in your own database. No data is sent
-to third-party AI services; the optional model runs locally on the server.
+Your statements are read by your own backend and stored in your own database. No data is sent to
+outside AI services. Never commit your `backend/.env` file; it holds your database password.
+
+## Licence
+
+[MIT](LICENSE) – free to use, change and share.

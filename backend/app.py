@@ -561,6 +561,19 @@ def ensure_default_categories(user_id):
         db.session.commit()
 
 
+def _user_categories(user_id):
+    """Category names and colours for this user: the built-in ones first, then their own."""
+    ensure_default_categories(user_id)
+    names = list(categorizer.CATEGORY_NAMES)
+    colors = dict(categorizer.CATEGORY_COLORS)
+    builtin = {n.lower() for n in names}
+    for c in Category.query.filter_by(user_id=user_id).order_by(Category.name).all():
+        if c.name.lower() not in builtin:
+            names.append(c.name)
+            colors[c.name] = c.color or '#94a3b8'
+    return names, colors
+
+
 def _user_rules(user_id):
     return [(r.keyword, r.category_name) for r in CategoryRule.query.filter_by(user_id=user_id).all()]
 
@@ -649,11 +662,12 @@ def preview_statement():
             'duplicate_of': row.get('duplicate_of'),
         })
 
+    category_names, category_colors = _user_categories(user_id)
     return jsonify({
         'files': files,
         'transactions': transactions,
-        'categories': categorizer.CATEGORY_NAMES,
-        'colors': categorizer.CATEGORY_COLORS,
+        'categories': category_names,
+        'colors': category_colors,
         'model_error': model_error,
     }), 200
 
@@ -819,7 +833,7 @@ def get_import(import_id):
         **_import_summary(record, txns),
         'by_category': _ranked_totals(expenses, category_name),
         'top_payees': _ranked_totals(expenses, lambda t: categorizer.display_merchant(t.description), limit=10),
-        'colors': categorizer.CATEGORY_COLORS,
+        'colors': _user_categories(user_id)[1],
         'transactions': [{
             'id': t.id,
             'date': t.date.date().isoformat() if t.date else None,

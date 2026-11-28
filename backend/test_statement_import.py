@@ -66,6 +66,21 @@ class StatementImportTestCase(unittest.TestCase):
         with app.app_context():
             self.assertEqual(Transaction.query.count(), 0)
 
+    def test_custom_category_can_be_chosen_and_is_learned(self):
+        self.client.post('/api/v1/categories', headers=self.headers,
+                         json={'name': 'Pets', 'description': 'Pet food & vet', 'color': '#22aa88'})
+        data = self.preview()
+        self.assertIn('Pets', data['categories'])
+        self.assertEqual(data['colors']['Pets'], '#22aa88')
+        rows = data['transactions']
+        for row in rows:
+            if row['merchant'] == 'Zepto Marketplace':
+                row['category'] = 'Pets'
+        self.client.post('/api/v1/transactions/confirm', headers=self.headers, json={'transactions': rows})
+        again = {r['merchant']: r for r in self.preview()['transactions']}
+        self.assertEqual(again['Zepto Marketplace']['category'], 'Pets')
+        self.assertEqual(again['Zepto Marketplace']['source'], 'your_rule')
+
     def test_confirm_saves_learns_rule_and_can_be_deleted(self):
         rows = self.preview()['transactions']
         for row in rows:
