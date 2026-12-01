@@ -5,6 +5,7 @@ import ExpenseList from './ExpenseList'
 import StatementImport from './StatementImport'
 import StatementHistory from './StatementHistory'
 import StatementDetail from './StatementDetail'
+import UnlockPdf from './UnlockPdf'
 import { API_BASE_URL } from '../config'
 import { buildLocalAnalysis, loadUnsaved, storeUnsaved } from '../utils/analysis'
 import { readJson } from '../utils/http'
@@ -12,6 +13,7 @@ import { readJson } from '../utils/http'
 const TABS = [
     ['dashboard', 'Dashboard'],
     ['history', 'History'],
+    ['unlock', 'Unlock PDF'],
 ]
 
 // Reads "#dashboard/12" -> { tab: 'dashboard', importId: 12 }. Uploading and the
@@ -249,6 +251,11 @@ const Dashboard = ({ user, token, onLogout, onSignIn, onSignUp }) => {
                             <span>{notice}</span>
                             <button onClick={() => setNotice('')} className="text-green-700 hover:text-green-900" aria-label="Dismiss">×</button>
                         </div>
+                    )}
+
+                    {/* ---------------- Unlock PDF: remove a statement's password ---------------- */}
+                    {route.tab === 'unlock' && (
+                        <UnlockPdf onGoToDashboard={() => { setShowImporter(true); navigate('dashboard') }} />
                     )}
 
                     {/* ---------------- History: manage saved statements ---------------- */}

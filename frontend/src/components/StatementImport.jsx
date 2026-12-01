@@ -271,6 +271,14 @@ const StatementImport = ({ token, onImported, onAnalyze, onSignIn, onSignUp, ref
                 )}
             </div>
 
+            {!hasPreview && (
+                <p className="mt-3 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600 ring-1 ring-slate-200">
+                    <span className="font-medium text-slate-800">Tip:</span> upload an <span className="font-medium">unlocked</span> PDF.
+                    Or upload a locked one and type its password when asked. Need to unlock a PDF first?{' '}
+                    <a href="#unlock" className="font-medium text-indigo-700 underline hover:text-indigo-900">Use the Unlock PDF tab</a>.
+                </p>
+            )}
+
             {loading && (
                 <p className="mt-3 text-sm text-slate-500">
                     Reading and categorizing transactions. The first upload after starting the app can take up to a minute while the AI model loads.

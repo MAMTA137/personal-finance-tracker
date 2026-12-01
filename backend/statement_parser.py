@@ -231,10 +231,16 @@ def _parse_pdf(file_obj, password=None):
             if found and txns:
                 return txns
 
-        # 2) Fall back to reading text lines.
+        # 2) Tables drawn without grid lines (e.g. HDFC): place each word in its
+        #    column using the header row's positions.
+        txns = _rows_from_layout(pdf.pages)
+        if txns:
+            return txns
+
+        # 3) Fall back to reading plain text lines.
         lines = []
         for page in pdf.pages:
-            lines.extend((page.extract_text() or '').splitlines())
+            lines.extend((page.extract_text(x_tolerance=1.5) or '').splitlines())
 
     if not any(line.strip() for line in lines):
         raise StatementError('No readable text found in this PDF. It may be a scanned image.')
@@ -243,6 +249,128 @@ def _parse_pdf(file_obj, password=None):
         raise StatementError('Could not find any transactions in this PDF. Try downloading the statement '
                              'as Excel/CSV from your bank instead.')
     return txns
+
+
+# ---------------------------------------------------------------- layout reader
+
+_LAYOUT_HEADERS = {
+    'date': ('date', 'txndate', 'transactiondate', 'trandate', 'postingdate'),
+    'narration': ('narration', 'description', 'particulars', 'details', 'remarks', 'transactiondetails'),
+    'debit': ('withdrawal', 'withdrawals', 'debit', 'debits', 'dr', 'withdrawalamt', 'debitamount'),
+    'credit': ('deposit', 'deposits', 'credit', 'credits', 'cr', 'depositamt', 'creditamount'),
+    'balance': ('balance', 'closing', 'closingbalance', 'runningbalance'),
+}
+_LAYOUT_STOP = re.compile(r'STATEMENT SUMMARY|OPENING BALANCE|CLOSING BALANCE|BALANCE B/F|TOTAL\b|'
+                          r'COMPUTER GENERATED|GENERATED ON|PAGE NO|END OF STATEMENT', re.IGNORECASE)
+_AMOUNT_WORD = re.compile(r'^\(?-?(?:\d{1,3}(?:,\d{2,3})+|\d+)\.\d{2}\)?(?:CR|DR|Cr|Dr)?$')
+
+
+def _layout_lines(page):
+    """Words of a page grouped into lines (top to bottom), each sorted left to right."""
+    words = page.extract_words(x_tolerance=1.5, y_tolerance=2, keep_blank_chars=False)
+    lines = []
+    for w in sorted(words, key=lambda w: (round(w['top']), w['x0'])):
+        if lines and abs(lines[-1][0]['top'] - w['top']) <= 3:
+            lines[-1].append(w)
+        else:
+            lines.append([w])
+    return [sorted(line, key=lambda w: w['x0']) for line in lines]
+
+
+def _find_layout_header(lines):
+    """The header line and the x position where each known column starts."""
+    for index, line in enumerate(lines):
+        found = {}
+        for w in line:
+            key = _norm(w['text'])
+            for field, names in _LAYOUT_HEADERS.items():
+                if field not in found and key in names:
+                    found[field] = w
+        if {'date', 'debit', 'credit'} <= found.keys():
+            return index, found
+    return None, None
+
+
+def _rows_from_layout(pages):
+    """Read statements whose table has no grid lines, using column positions.
+
+    The header row (Date / Narration / Withdrawal / Deposit / Balance) gives where
+    each column starts. Amounts are matched to a column by their right edge, so a
+    number in the Withdrawal column is money out and one in Deposit is money in;
+    no guessing from balances is needed. Narration lines that wrap (even across a
+    page break) are joined to their transaction.
+    """
+    transactions = []
+    current = None
+    columns = None
+    header_top = None
+    for page in pages:
+        lines = _layout_lines(page)
+        header_index, header = _find_layout_header(lines)
+        if header is None:
+            # Many banks print the column titles only on the first page: reuse the
+            # last header's columns, reading below the same height (above it is the
+            # repeated account/address block).
+            if columns is None:
+                continue
+            body = [line for line in lines if line[0]['top'] > header_top]
+            current = _read_layout_body(body, columns, transactions, current)
+            continue
+        header_top = header['date']['top'] - 4   # continuation pages' tables start about here
+        # Numeric columns start at their header's left edge and run to the next header.
+        numeric = sorted(((header[f]['x0'], f) for f in ('debit', 'credit', 'balance') if f in header))
+        date_right = header['date']['x1'] + 2
+        text_right = min(x for x, _ in numeric)
+        # A reference/cheque or value-date column, if any, sits between the narration and the amounts.
+        other_left = min([w['x0'] for w in lines[header_index]
+                          if header.get('narration') is not w and w['x0'] > (header.get('narration') or header['date'])['x1']
+                          and w['x0'] < text_right] or [text_right])
+        columns = (numeric, date_right, other_left)
+        current = _read_layout_body(lines[header_index + 1:], columns, transactions, current)
+    return transactions
+
+
+def _read_layout_body(lines, columns, transactions, current):
+    """Read table lines into `transactions`; returns the transaction a following
+    (wrapped) line would continue, so narrations can carry over a page break."""
+    numeric, date_right, other_left = columns
+    for line in lines:
+        text = ' '.join(w['text'] for w in line)
+        if _LAYOUT_STOP.search(text):
+            return None                # summary / footer: the table on this page is over
+        first = line[0]
+        txn_date = parse_date(first['text']) if first['x0'] < date_right else None
+        if txn_date is None and first['x0'] < date_right - 4:
+            return current             # something in the date column that isn't a date: table ended
+        narration = [w['text'] for w in line
+                     if w['x0'] >= (first['x1'] if txn_date else 0) and w['x1'] <= other_left + 2
+                     and not (txn_date and w is first)]
+        if txn_date is None:
+            if current is not None and narration:
+                current['description'] = f"{current['description']} {' '.join(narration)}".strip()
+            continue
+
+        amounts = {}
+        for w in line:
+            if w['x0'] < other_left or not _AMOUNT_WORD.match(w['text']):
+                continue
+            column = None
+            for x, field in numeric:
+                if w['x1'] >= x:
+                    column = field     # the right-most column whose start is left of the number's end
+            amounts.setdefault(column, parse_amount(w['text'])[0])
+        debit, credit = amounts.get('debit'), amounts.get('credit')
+        if not debit and not credit:
+            current = None
+            continue
+        current = {
+            'date': txn_date,
+            'description': ' '.join(narration) or 'Bank transaction',
+            'amount': abs(debit or credit),
+            'type': 'expense' if debit else 'income',
+        }
+        transactions.append(current)
+    return current
 
 
 def _merge_repeated_headers(rows):

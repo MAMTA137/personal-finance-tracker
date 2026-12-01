@@ -47,7 +47,8 @@ _RULES = [
                       r'|CHAAYOS|RESTAURANT|BIRYANI|BAKERY|BAKERS|HALDIRAM|BARBEQUE|\bFOODS?\b|DHABA|SUBWAY'
                       r'|DUNKIN|THIRD WAVE|BLUE TOKAI|BEHROUZ|FAASOS|\bBOX8\b|SWEETS|ICE ?CREAM|KITCHEN'
                       r'|\bSWISH\b|TUCK ?SHOP|PANCAKE|DOUGH|\bTEA\b|\bCHAI\b|JUICE|TIFFIN|CANTEEN|DARSHINI'
-                      r'|\bMESS\b|IDLI|DOSA|BHAVAN|SAGAR\b.*(HOTEL|RESTA)|EATERY|DINER|BISTRO|\bBAR\b|BREW|SNACK'),
+                      r'|\bMESS\b|IDLI|DOSA|BHAVAN|SAGAR\b.*(HOTEL|REST)|EATERY|DINER|BISTRO|\bBAR\b|BREW|SNACK'
+                      r'|\bVEG\b.*\bREST\b|\bREST\b$|PURE VEG|\bDHABA\b|NXTMEAL'),
     ('Entertainment & Subscriptions', r'NETFLIX|HOTSTAR|DISNEY|PRIME ?VIDEO|AMAZON ?PRIME|SPOTIFY|YOUTUBE|GOOGLE ?PLAY'
                                       r'|APPLE\.COM|ITUNES|SONY ?LIV|ZEE5|JIO ?CINEMA|BOOK ?MY ?SHOW|\bPVR\b|\bINOX\b'
                                       r'|CINEPOLIS|STEAM|PLAYSTATION|AUDIBLE|GAANA|WYNK|OPENAI|CHATGPT'
@@ -55,10 +56,11 @@ _RULES = [
     ('Transport & Travel', r'\bUBER\b|\bOLA\b|OLACABS|OLA ?CABS|RAPIDO|IRCTC|REDBUS|MAKEMYTRIP|\bMMT\b|GOIBIBO'
                            r'|CLEARTRIP|YATRA|IXIGO|INDIGO|INTERGLOBE|AIR ?INDIA|AKASA|SPICEJET|VISTARA|\bMETRO\b'
                            r'|FASTAG|\bNETC\b|PETROL|\bFUEL|\bHPCL\b|\bBPCL\b|\bIOCL?\b|INDIAN ?OIL|BHARAT PETROLEUM'
-                           r'|HINDUSTAN PETROLEUM|\bSHELL\b|PARKING|BLUSMART|NAMMA ?YATRI|AIRBNB|\bOYO\b|AGODA|BOOKING\.COM'),
+                           r'|HINDUSTAN PETROLEUM|\bSHELL\b|PARKING|BLUSMART|NAMMA ?YATRI|AIRBNB|\bOYO\b|AGODA|BOOKING\.COM'
+                           r'|HOSTEL|ZOSTEL|MOUSTACHE|\bRESORTS?\b'),
     ('Bills & Recharges', r'ELECTRICITY|BESCOM|MSEDCL|TATA ?POWER|ADANI ?(ELEC|POWER)|\bBSES\b|\bTNEB\b|TANGEDCO|\bCESC\b'
                           r'|TORRENT ?POWER|UPPCL|\bKSEB\b|\bWATER\b|BWSSB|\bGAS\b|INDANE|MAHANAGAR GAS|\bIGL\b'
-                          r'|AIRTEL|\bJIO\b|VODAFONE|BSNL|ACT ?FIBERNET|ACT ?BROADBAND|HATHWAY|TATA ?PLAY|TATA ?SKY'
+                          r'|\bAIRTEL\b|\bJIO\b|VODAFONE|BSNL|ACT ?FIBERNET|ACT ?BROADBAND|HATHWAY|TATA ?PLAY|TATA ?SKY'
                           r'|DISH ?TV|BROADBAND|RECHARGE|POSTPAID|PREPAID|\bBBPS\b|MAINTENANCE|MYGATE|NOBROKERHOOD'
                           r'|INSURANCE|\bLIC\b|POLICYBAZAAR|ACKO|DIGIT INSUR'),
     ('Personal Care', r'SALON|PARLOU?R|\bSPA\b|BARBER|UNISEX|NATURALS|LAKME|GREEN TRENDS|YLG|BODYCRAFT|JAWED HABIB'
@@ -165,6 +167,13 @@ def map_model_label(label):
     return 'Other'
 
 
+def _is_masked(description, match):
+    """True when the UPI ID is partly hidden with * (only a short tail is visible)."""
+    before = description[max(0, match.start() - 3):match.start()]
+    user_part = match.group(0).split('@')[0]
+    return '*' in before or len(user_part.strip('.')) < 4
+
+
 def _is_plain_name(upper):
     """True for a bare payee name like 'RAMESH KUMAR' (no IDs, no bank codes)."""
     return bool(upper) and not re.search(r'\d{4,}|@|/', upper) and len(upper.split()) <= 7 \
@@ -176,7 +185,9 @@ _BUSINESS_WORDS = re.compile(
     r'|COMPANY|CO|TECHNOLOGIES|TECH|SOLUTIONS|SERVICES?|SYSTEMS|INDUSTRIES|AGENC\w*|CENT(RE|ER)|CLINIC'
     r'|HOSPITAL|HOTEL|CAFE|RESTAURANT|BAKERY|BAKERS|FOODS?|KITCHEN|PHARMA\w*|MEDICALS?|INR|INDIA|BANK'
     r'|PAYMENTS?|RETAIL|BRANDS?|GROUP|ASSOCIATES|MOTORS|ELECTRICALS?|HARDWARE|TEXTILES?|JEWELL\w*|SWEETS'
-    r'|PAYEE|UNKNOWN|NULL|ONLINE|DIGITAL|NETWORK|ACADEMY|SCHOOL|COLLEGE|INSTITUTE|TRUST|FOUNDATION|CLUB)\b')
+    r'|PAYEE|UNKNOWN|NULL|ONLINE|DIGITAL|NETWORK|ACADEMY|SCHOOL|COLLEGE|INSTITUTE|TRUST|FOUNDATION|CLUB'
+    r'|EXPRESS|COLLECTIO\w*|LUXUR\w*|ICON|STYLE|REST|VEG|NEW|CAFE|STUDIO|BOUTIQUE|SALON|FASHION\w*|MOBILE\w*'
+    r'|PHARMACY|DAIRY|BAKES|SWEETS?|TEA|CHAI|JUICE|TECHNO\w*|LOGISTICS|COURIER|EXPORTS?|IMPORTS?|HOUSE|POINT|HUB)\b')
 
 
 def looks_like_person(description):
@@ -198,7 +209,14 @@ def merchant_key(description, company_name=None):
     the description with bank prefixes and reference numbers removed.
     """
     vpa = _VPA.search(description or '')
+    if vpa and not _is_masked(description, vpa):
+        return vpa.group(0).upper()
     if vpa:
+        # The ID is mostly hidden (e.g. "*******47-1@OK"), so the visible scrap isn't
+        # unique to this payee: remember them by name instead.
+        name = display_merchant(description).upper()
+        if name and '@' not in name and not name.isdigit():
+            return name
         return vpa.group(0).upper()
     upper = re.sub(r'\s+', ' ', (description or '').upper()).strip()
     if _is_plain_name(upper):
@@ -258,9 +276,16 @@ def model_input(description):
 
 
 def _match_user_rule(upper, user_rules):
+    # A saved keyword can be the raw text's words or the cleaned-up version that
+    # merchant_key() produced (e.g. "ANBL BANGALORE" from "ATW-4386...-S1ANBL59-BANGALORE"),
+    # so look in both forms of the description.
+    texts = (upper, ' '.join(_clean_words(_PREFIX_NOISE.sub('', upper))), merchant_key(upper))
     # Longest keyword first, so "SWIGGY INSTAMART" beats "SWIGGY".
     for keyword, category in sorted(user_rules, key=lambda r: -len(r[0])):
-        if keyword and re.search(r'(?<![A-Z0-9])' + re.escape(keyword.upper()) + r'(?![A-Z0-9])', upper):
+        if not keyword:
+            continue
+        pattern = r'(?<![A-Z0-9])' + re.escape(keyword.upper()) + r'(?![A-Z0-9])'
+        if any(re.search(pattern, text) for text in texts):
             return category
     return None
 

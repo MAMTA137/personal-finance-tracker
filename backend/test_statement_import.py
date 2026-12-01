@@ -112,6 +112,25 @@ class StatementImportTestCase(unittest.TestCase):
         with app.app_context():
             self.assertEqual(Transaction.query.count(), 2)
 
+    def test_unlock_pdf_returns_an_unlocked_copy(self):
+        from pypdf import PdfReader, PdfWriter
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.encrypt('secret123')
+        locked = io.BytesIO()
+        writer.write(locked)
+        post = lambda pw: self.client.post('/api/v1/unlock-pdf', content_type='multipart/form-data',
+                                           data={'file': (io.BytesIO(locked.getvalue()), 'statement.pdf'),
+                                                 'password': pw})
+        self.assertEqual(post('').status_code, 400)
+        wrong = post('nope')
+        self.assertEqual(wrong.status_code, 400)
+        self.assertIn('Incorrect', wrong.get_json()['message'])
+        ok = post('secret123')
+        self.assertEqual(ok.status_code, 200)
+        self.assertIn('statement_unlocked.pdf', ok.headers['Content-Disposition'])
+        self.assertFalse(PdfReader(io.BytesIO(ok.data)).is_encrypted)
+
     def test_custom_category_can_be_chosen_and_is_learned(self):
         self.client.post('/api/v1/categories', headers=self.headers,
                          json={'name': 'Pets', 'description': 'Pet food & vet', 'color': '#22aa88'})

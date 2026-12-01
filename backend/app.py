@@ -935,6 +935,38 @@ def report_from_rows():
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
+@app.route('/api/v1/unlock-pdf', methods=['POST', 'OPTIONS'])
+def unlock_pdf():
+    """Return an unlocked copy of a password-protected PDF. Nothing is stored."""
+    if request.method == 'OPTIONS':
+        return '', 204
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.errors import PdfReadError
+    upload = request.files.get('file')
+    password = request.form.get('password', '')
+    if not upload or not upload.filename.lower().endswith('.pdf'):
+        return jsonify({'message': 'Please choose a PDF file.'}), 400
+    try:
+        reader = PdfReader(upload)
+        if reader.is_encrypted:
+            if not password:
+                return jsonify({'message': 'This PDF is password-protected. Enter its password.',
+                                'password_required': True}), 400
+            if not reader.decrypt(password):
+                return jsonify({'message': 'Incorrect PDF password.', 'password_required': True}), 400
+        writer = PdfWriter(clone_from=reader)
+        output = io.BytesIO()
+        writer.write(output)
+    except PdfReadError as exc:
+        return jsonify({'message': f'Could not read this PDF: {_safe_error(exc)}'}), 400
+    except Exception as exc:
+        app.logger.warning('Unlock PDF failed: %s', type(exc).__name__)
+        return jsonify({'message': 'Could not unlock this PDF.'}), 400
+    output.seek(0)
+    name = upload.filename.rsplit('.', 1)[0][:100] + '_unlocked.pdf'
+    return send_file(output, as_attachment=True, download_name=name, mimetype='application/pdf')
+
+
 @app.route('/api/v1/rules', methods=['GET', 'OPTIONS'])
 @jwt_required(optional=True)
 def list_rules():

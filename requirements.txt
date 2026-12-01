@@ -12,3 +12,4 @@ psycopg2-binary==2.9.11   # Postgres / Supabase driver
 openpyxl==3.1.5
 pdfplumber==0.11.11
 cryptography==50.0.2       # opens password-protected PDFs
+pypdf==7.2.0               # Unlock PDF tab: saves an unlocked copy

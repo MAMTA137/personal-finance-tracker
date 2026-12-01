@@ -19,12 +19,16 @@ your month's spending without typing anything in.
 ## What it does
 
 - **Upload statements** – PDF (including password-protected bank PDFs), Excel (`.xlsx`) and CSV.
+  PDFs are read whether the bank draws the table with grid lines or not (e.g. HDFC), using the
+  column positions of the header row.
   Works with Indian bank statements and UPI app histories (HDFC, ICICI, SBI, Paytm/PhonePe-style
   exports). Upload statements from different accounts together.
 - **Automatic categories** – Food & Dining, Groceries, Shopping, Bills & Recharges, Rent,
   Transport & Travel, Entertainment & Subscriptions, Health, Personal Care, Loan EMI,
   Credit Card Payment, Investments, Friends & Family, To a Person, Cash Withdrawal, Income, Other.
 - **Your own categories** – add any category you like (see [Make it yours](#make-it-yours)).
+- **Unlock PDF** – remove the password from a bank statement PDF and download an unlocked copy
+  (done by your own backend, nothing stored), or open iLovePDF's unlock tool instead.
 - **Review before saving** – every transaction is shown with its suggested category; fix anything.
 - **It remembers your corrections** – change a shop or person's category once, and every future
   upload uses it.
@@ -167,7 +171,7 @@ Uploads on Vercel are limited to about 4.5 MB per request; the app warns you bef
 | Frontend | React 19, Vite, Tailwind CSS |
 | Backend | Python, Flask, Flask-JWT-Extended, SQLAlchemy |
 | Database | PostgreSQL (Supabase), or SQLite locally |
-| Reading statements | pdfplumber, openpyxl |
+| Reading statements | pdfplumber, openpyxl, pypdf |
 | Optional AI | PyTorch, Transformers, PEFT |
 | Hosting | Vercel (website + backend as a Python function) |
 
