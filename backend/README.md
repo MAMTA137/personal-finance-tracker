@@ -27,7 +27,6 @@ Tests: `python -m unittest test_statement_import`
 
 ## Optional AI model
 
-[`SahilGoel/indian-txn-classifier`](https://huggingface.co/SahilGoel/indian-txn-classifier) (MIT),
-a LoRA adapter on [`Qwen/Qwen2.5-0.5B`](https://huggingface.co/Qwen/Qwen2.5-0.5B) (Apache-2.0),
-pinned to the commits in `txn_classifier.py`. Needs ~2 GB RAM. Enable with
-`ENABLE_AI_MODEL=true` after installing `requirements-ai.txt`.
+[`Qwen/Qwen2.5-1.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct) (Apache-2.0), pinned to the
+commit in `txn_classifier.py`. It picks one of the user's categories for shops the rules don't recognise.
+Needs ~4 GB RAM. Enable with `ENABLE_AI_MODEL=true` after installing `requirements-ai.txt`.

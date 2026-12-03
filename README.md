@@ -57,21 +57,25 @@ Money you receive is marked *Income* unless you've told the app otherwise for th
 
 ## The AI model
 
-An optional, small AI model can guess the category of unknown shop names. It runs **on your own
-computer or server**; nothing is sent to an outside AI service.
+An optional AI model guesses the category of shop names nothing else recognises. It runs **on your
+own computer or server**; nothing is sent to an outside AI service.
 
 | | |
 |---|---|
-| Model | [`SahilGoel/indian-txn-classifier`](https://huggingface.co/SahilGoel/indian-txn-classifier) – trained to classify Indian bank transactions (UPI, NEFT, IMPS) · [source code](https://github.com/The-Great-One/indian-txn-classifier) |
-| Built on | [`Qwen/Qwen2.5-0.5B`](https://huggingface.co/Qwen/Qwen2.5-0.5B) – a 0.5-billion-parameter language model by the Qwen team (Alibaba) |
-| Type | LoRA adapter (a small add-on, ~4 MB) applied on top of the base model (~1 GB) |
-| Licences | MIT (classifier), Apache 2.0 (Qwen) |
-| Versions used | classifier `4bf4772603ab7abec9e814500973a880d1235a1a`, Qwen `060db6499f32faf8b98477b0a26969ef7d8b9987` (pinned in [`backend/txn_classifier.py`](backend/txn_classifier.py)) |
-| Runs with | PyTorch, Hugging Face Transformers and PEFT |
-| Needs | ~2 GB of RAM; downloads ~1 GB the first time |
+| Model | [`Qwen/Qwen2.5-1.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct) – a 1.5-billion-parameter instruction-tuned language model by the Qwen team (Alibaba) |
+| Licence | Apache 2.0 |
+| Version used | `989aa7980e4cf806f80c7fef2b1adb7bc71aa306` (pinned in [`backend/txn_classifier.py`](backend/txn_classifier.py)) |
+| How it's used | It's given your category list with a short description of each (including categories you add) and a few examples, and must answer with one category name |
+| Runs with | PyTorch and Hugging Face Transformers |
+| Needs | ~3 GB download the first time, ~4 GB of RAM; about 0.7 s per unknown shop on an Apple M-series Mac |
+
+**Why this model:** on a test of 40 common Indian merchants, the app (rules + this model) got 38 right.
+On its own this model scored 33/40, compared with 18/40 for the previous model (a LoRA adapter on Qwen2.5-0.5B)
+and 29/40 for Phi-3.5-mini. The model is only asked about shops the rules don't know, and never decides
+whether someone is a friend, an ATM withdrawal, an EMI or a card payment; the rules and your corrections do that.
 
 It is **off by default** and isn't used on the hosted (Vercel) version, which is too small for it.
-In practice the rules and your corrections handle almost everything. To switch it on locally:
+To switch it on locally:
 
 ```bash
 cd backend
@@ -172,7 +176,7 @@ Uploads on Vercel are limited to about 4.5 MB per request; the app warns you bef
 | Backend | Python, Flask, Flask-JWT-Extended, SQLAlchemy |
 | Database | PostgreSQL (Supabase), or SQLite locally |
 | Reading statements | pdfplumber, openpyxl, pypdf |
-| Optional AI | PyTorch, Transformers, PEFT |
+| Optional AI | PyTorch, Transformers (Qwen2.5-1.5B-Instruct) |
 | Hosting | Vercel (website + backend as a Python function) |
 
 ## Project structure

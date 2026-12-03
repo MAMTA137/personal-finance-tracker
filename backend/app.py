@@ -53,7 +53,7 @@ else:
     # Hosted Postgres closes idle connections; check each one before use.
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'pool_pre_ping': True, 'pool_recycle': 280}
 
-# Optional local AI classifier for unknown merchants (needs PyTorch and ~2 GB RAM, so
+# Optional local AI model (Qwen2.5-1.5B-Instruct) for unknown shops (needs PyTorch and ~4 GB RAM, so
 # it is off unless ENABLE_AI_MODEL=true). Without it, saved corrections, built-in
 # rules and person detection still categorize; unknown shops show as "Needs review".
 AI_ENABLED = os.getenv('ENABLE_AI_MODEL', 'false').lower() in ('1', 'true', 'yes')
@@ -413,16 +413,25 @@ def update_expense(expense_id):
             expense.amount = float(data['amount'])
         if 'description' in data:
             expense.description = data['description']
-        if 'category_id' in data:
-            expense.category_id = int(data['category_id'])
+        learned = None
+        if 'category_id' in data and int(data['category_id']) != expense.category_id:
+            category = Category.query.filter_by(id=int(data['category_id']), user_id=int(current_user_id)).first()
+            if not category:
+                return jsonify({'message': 'Category not found'}), 400
+            expense.category_id = category.id
+            # A statement transaction re-categorized later: remember it for future
+            # uploads, just like a fix made on the review screen.
+            if expense.source == 'statement':
+                learned = _remember_category(int(current_user_id), expense.description, category.name)
         if 'date' in data:
             expense.date = parse_input_date(data['date'])
-        
+
         db.session.commit()
-        
+
         return jsonify({
             'message': 'Expense updated successfully',
-            'expense': expense.to_dict()
+            'expense': expense.to_dict(),
+            'rule_learned': learned,
         }), 200
     except Exception as e:
         db.session.rollback()
@@ -540,6 +549,19 @@ def _user_categories(user_id):
     return names, colors
 
 
+def _remember_category(user_id, description, category_name):
+    """Save (or update) the rule "this payee -> this category". Returns the payee keyword."""
+    key = categorizer.merchant_key(description).strip().upper()[:100]
+    if not key:
+        return None
+    rule = CategoryRule.query.filter_by(user_id=user_id, keyword=key).first()
+    if rule:
+        rule.category_name = category_name
+    else:
+        db.session.add(CategoryRule(user_id=user_id, keyword=key, category_name=category_name))
+    return key
+
+
 def _user_rules(user_id):
     return [(r.keyword, r.category_name) for r in CategoryRule.query.filter_by(user_id=user_id).all()]
 
@@ -592,7 +614,11 @@ def preview_statement():
                         'password_required': any(f['status'] == 'password_required' for f in files)}), 400
 
     user_rules = _user_rules(user_id) if user_id else []
-    model_error = categorizer.categorize_rows(rows, user_rules, use_model=AI_ENABLED)
+    # The AI may also pick the user's own categories, guided by their descriptions.
+    own = [(c.name, c.description if c.description and c.description != c.name else '')
+           for c in Category.query.filter_by(user_id=user_id).all()] if user_id else []
+    model_error = categorizer.categorize_rows(rows, user_rules, use_model=AI_ENABLED,
+                                              categories=categorizer.model_categories(own))
 
     # The same payment can show up in two uploads (e.g. a UPI-app history and
     # the bank statement for that account).

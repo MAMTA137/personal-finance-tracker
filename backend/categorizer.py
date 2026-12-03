@@ -33,13 +33,13 @@ CATEGORY_COLORS = dict(CATEGORIES)
 # must hit Groceries before plain "SWIGGY" hits Food, and "AMAZON PRIME" must hit
 # Entertainment before plain "AMAZON" hits Shopping.
 _RULES = [
-    ('Cash Withdrawal', r'\bATM\b|\bATW\b|\bNWD\b|CASH ?WDL|\bWDL\b|CASH WITHDRAWAL'),
+    ('Cash Withdrawal', r'\bATM\b|\bATW\b|\bNWD\b|CASH ?WDL|\bWDL\b(?!\s*(TFR|TRANSFER))|CASH WITHDRAWAL'),
     ('Loan EMI', r'\bEMI\b|\bLOAN\b|BAJAJ ?FIN|HOME ?FIN|TATA CAPITAL|HDB FIN'),
     ('Credit Card Payment', r'CREDIT ?CARD|\bCC ?(BILL|PAYMENT|PMT)\b|\bCRED\b|CRED ?CLUB|CARD ?BILL|CARDS? PAYMENT'),
     ('Investments', r'ZERODHA|GROWW|UPSTOX|ANGEL ?ONE|ANGEL ?BROKING|MUTUAL ?FUND|\bMF\b|\bSIP\b|\bNPS\b|\bPPF\b'
                     r'|INDMONEY|PAYTM ?MONEY|\bICCL\b|NSE ?CLEARING|INDIAN CLEARING|KUVERA|SMALLCASE|DHAN\b|\bFD\b|\bRD\b'),
     ('Rent', r'\bRENT\b|NOBROKER(?!HOOD)|NO ?BROKER(?!HOOD)|NESTAWAY|HOUSING\.COM'),
-    ('Groceries', r'ZEPTO|BLINKIT|GROFERS|BIG ?BASKET|\bBBNOW\b|INSTAMART|\bD ?MART\b|AVENUE SUPERMART|JIOMART'
+    ('Groceries', r'ZEPTO|BLINKIT|GROFERS|BIG ?BASKET|\bBBNOW\b|INSTAMART|SWIGGYINST|\bD ?MART\b|DMART|AVENUE SUPERMART|JIOMART'
                   r'|MORE RETAIL|SPENCER|RELIANCE (FRESH|SMART|RETAIL)|NATURE ?S BASKET|SUPERMARKET|KIRANA|GROCER'
                   r'|MILKBASKET|COUNTRY ?DELIGHT|LICIOUS|FRESHTOHOME|DUNZO|STAR BAZAAR|SUPER ?MARKET|PROVISION'
                   r'|GENERAL STORE|FRUITS?\b|VEGETABLES?|NAMDHARI|RATNADEEP|HERITAGE FRESH'),
@@ -47,7 +47,7 @@ _RULES = [
                       r'|CHAAYOS|RESTAURANT|BIRYANI|BAKERY|BAKERS|HALDIRAM|BARBEQUE|\bFOODS?\b|DHABA|SUBWAY'
                       r'|DUNKIN|THIRD WAVE|BLUE TOKAI|BEHROUZ|FAASOS|\bBOX8\b|SWEETS|ICE ?CREAM|KITCHEN'
                       r'|\bSWISH\b|TUCK ?SHOP|PANCAKE|DOUGH|\bTEA\b|\bCHAI\b|JUICE|TIFFIN|CANTEEN|DARSHINI'
-                      r'|\bMESS\b|IDLI|DOSA|BHAVAN|SAGAR\b.*(HOTEL|REST)|EATERY|DINER|BISTRO|\bBAR\b|BREW|SNACK'
+                      r'|\bMESS\b|IDLI|DOSA|BHAVAN|BISTROBYBL|SAGAR\b.*(HOTEL|REST)|EATERY|DINER|BISTRO|\bBAR\b|BREW|SNACK'
                       r'|\bVEG\b.*\bREST\b|\bREST\b$|PURE VEG|\bDHABA\b|NXTMEAL'),
     ('Entertainment & Subscriptions', r'NETFLIX|HOTSTAR|DISNEY|PRIME ?VIDEO|AMAZON ?PRIME|SPOTIFY|YOUTUBE|GOOGLE ?PLAY'
                                       r'|APPLE\.COM|ITUNES|SONY ?LIV|ZEE5|JIO ?CINEMA|BOOK ?MY ?SHOW|\bPVR\b|\bINOX\b'
@@ -57,15 +57,15 @@ _RULES = [
                            r'|CLEARTRIP|YATRA|IXIGO|INDIGO|INTERGLOBE|AIR ?INDIA|AKASA|SPICEJET|VISTARA|\bMETRO\b'
                            r'|FASTAG|\bNETC\b|PETROL|\bFUEL|\bHPCL\b|\bBPCL\b|\bIOCL?\b|INDIAN ?OIL|BHARAT PETROLEUM'
                            r'|HINDUSTAN PETROLEUM|\bSHELL\b|PARKING|BLUSMART|NAMMA ?YATRI|AIRBNB|\bOYO\b|AGODA|BOOKING\.COM'
-                           r'|HOSTEL|ZOSTEL|MOUSTACHE|\bRESORTS?\b'),
+                           r'|HOSTEL|ZOSTEL|MOUSTACHE|\bRESORTS?\b|PAYTMBUS|TRAVEL1PAY'),
     ('Bills & Recharges', r'ELECTRICITY|BESCOM|MSEDCL|TATA ?POWER|ADANI ?(ELEC|POWER)|\bBSES\b|\bTNEB\b|TANGEDCO|\bCESC\b'
                           r'|TORRENT ?POWER|UPPCL|\bKSEB\b|\bWATER\b|BWSSB|\bGAS\b|INDANE|MAHANAGAR GAS|\bIGL\b'
-                          r'|\bAIRTEL\b|\bJIO\b|VODAFONE|BSNL|ACT ?FIBERNET|ACT ?BROADBAND|HATHWAY|TATA ?PLAY|TATA ?SKY'
+                          r'|\bAIRTEL\b|\bJIO\b|VODAFONE|\bVI MOBIL|PAYBIL|VIPOS|BSNL|ACT ?FIBERNET|ACT ?BROADBAND|HATHWAY|TATA ?PLAY|TATA ?SKY'
                           r'|DISH ?TV|BROADBAND|RECHARGE|POSTPAID|PREPAID|\bBBPS\b|MAINTENANCE|MYGATE|NOBROKERHOOD'
                           r'|INSURANCE|\bLIC\b|POLICYBAZAAR|ACKO|DIGIT INSUR'),
     ('Personal Care', r'SALON|PARLOU?R|\bSPA\b|BARBER|UNISEX|NATURALS|LAKME|GREEN TRENDS|YLG|BODYCRAFT|JAWED HABIB'
                       r'|NYKAA|PURPLLE|MAMAEARTH|SUGAR COSMETICS|COSMETIC|BEAUTY|GROOMING|URBAN ?COMPANY|URBANCLAP'),
-    ('Health', r'PHARMACY|PHARMA|APOLLO|MEDPLUS|NETMEDS|PHARMEASY|\b1 ?MG\b|HOSPITAL|CLINIC|DIAGNOSTIC|PATH ?LAB'
+    ('Health', r'PHARMACY|PHARMA|PHARM\b|PHARM|WELLNE|WELLNESS|APOLLO|MEDPLUS|NETMEDS|PHARMEASY|\b1 ?MG\b|HOSPITAL|CLINIC|DIAGNOSTIC|PATH ?LAB'
                r'|THYROCARE|METROPOLIS|PRACTO|CULT ?FIT|CURE ?FIT|\bGYM\b|FITNESS|HEALTHIFYME|MEDICAL|DENTAL|CHEMIST'
                r'|DR ?AGARWAL|\bEYE\b|OPTICAL|YOGA'),
     ('Shopping', r'AMAZON|\bAMZN|FLIPKART|MYNTRA|\bAJIO\b|MEESHO|TATA ?CLIQ|CROMA|RELIANCE DIGITAL|DECATHLON|IKEA'
@@ -77,60 +77,32 @@ _RULES = [
 ]
 _COMPILED_RULES = [(cat, re.compile(pattern)) for cat, pattern in _RULES]
 
-# The model's labels drift ("Food", "groceries", "Electricity Bill",
-# "telecommunication"...), so normalise and map them onto our categories.
-_MODEL_LABEL_MAP = {
-    'food': 'Food & Dining', 'restaurant': 'Food & Dining', 'restaurants': 'Food & Dining',
-    'dining': 'Food & Dining', 'food_delivery': 'Food & Dining',
-    'grocery': 'Groceries', 'groceries': 'Groceries', 'supermarket': 'Groceries',
-    'shopping': 'Shopping', 'ecommerce': 'Shopping', 'e_commerce': 'Shopping',
-    'clothing': 'Shopping', 'electronics': 'Shopping', 'retail': 'Shopping', 'footwear': 'Shopping',
-    'apparel': 'Shopping', 'fashion': 'Shopping',
-    'beauty': 'Personal Care', 'cosmetics': 'Personal Care', 'personal_care': 'Personal Care',
-    'salon': 'Personal Care', 'grooming': 'Personal Care', 'spa': 'Personal Care',
-    'bills': 'Bills & Recharges', 'utilities': 'Bills & Recharges', 'utility': 'Bills & Recharges',
-    'electricity': 'Bills & Recharges', 'electricity_bill': 'Bills & Recharges',
-    'telecommunication': 'Bills & Recharges', 'telecom': 'Bills & Recharges',
-    'mobile_recharge': 'Bills & Recharges', 'recharge': 'Bills & Recharges',
-    'internet': 'Bills & Recharges', 'broadband': 'Bills & Recharges', 'insurance': 'Bills & Recharges',
-    'rent': 'Rent', 'flat_deposit': 'Rent',
-    'travel': 'Transport & Travel', 'transport': 'Transport & Travel',
-    'transportation': 'Transport & Travel', 'cab': 'Transport & Travel', 'taxi': 'Transport & Travel',
-    'fuel': 'Transport & Travel', 'vehicle_purchase': 'Transport & Travel',
-    'entertainment': 'Entertainment & Subscriptions', 'subscription': 'Entertainment & Subscriptions',
-    'subscriptions': 'Entertainment & Subscriptions', 'streaming': 'Entertainment & Subscriptions',
-    'medical': 'Health', 'healthcare': 'Health', 'health': 'Health',
-    'health_fitness': 'Health', 'pharmacy': 'Health', 'fitness': 'Health',
-    'loan_emi': 'Loan EMI', 'loan_repayment': 'Loan EMI', 'emi': 'Loan EMI', 'loan': 'Loan EMI',
-    'credit_card': 'Credit Card Payment', 'credit_card_payment': 'Credit Card Payment',
-    'credit_card_bill_payment': 'Credit Card Payment',
-    'investment': 'Investments', 'investments': 'Investments', 'trading': 'Investments',
-    'trading_deposit': 'Investments', 'trading_fees': 'Investments', 'mutual_fund': 'Investments',
-    'personal_transfer': 'To a Person', 'friends': 'Friends & Family',
-    'family': 'Friends & Family', 'transfer': 'To a Person', 'staff_salary': 'To a Person',
-    'cash_withdrawal': 'Cash Withdrawal', 'withdrawal': 'Cash Withdrawal', 'atm': 'Cash Withdrawal',
+# Short descriptions of each built-in category, given to the AI model so it knows
+# what each one means (generic words only; brands are handled by the rules).
+CATEGORY_HINTS = {
+    'Food & Dining': 'restaurants, cafes, coffee shops, bakeries, sweet shops, snacks, food delivery apps, tiffin, dhaba',
+    'Groceries': 'supermarkets, hypermarkets, kirana and provision stores, quick-commerce grocery apps, fruits, vegetables, milk',
+    'Shopping': 'clothing, fashion, footwear, electronics, online marketplaces, gifts, home goods, stationery, eyewear',
+    'Bills & Recharges': 'electricity, water, gas, mobile prepaid/postpaid recharge, broadband, DTH, insurance premiums, society maintenance',
+    'Rent': 'house rent, PG/hostel rent paid monthly, rental platforms',
+    'Transport & Travel': 'cabs, auto, bike taxis, metro, bus and train tickets, flights, hotels, hostels, fuel/petrol pumps, tolls, parking',
+    'Entertainment & Subscriptions': 'movies, OTT streaming, music apps, events, gaming, app store subscriptions',
+    'Health': 'hospitals, clinics, doctors, pharmacies, diagnostic labs, gyms and fitness, eye care',
+    'Personal Care': 'salons, spas, barbers, beauty and cosmetics, home beauty services',
+    'Loan EMI': 'loan EMIs and repayments',
+    'Credit Card Payment': 'paying a credit card bill',
+    'Investments': 'stock brokers, mutual funds, SIPs, deposits',
+    'Friends & Family': 'money to friends or relatives',
+    'To a Person': "payment to an individual's name",
+    'Cash Withdrawal': 'ATM cash withdrawals',
+    'Other': 'couriers, government fees, anything else',
 }
-# For labels not in the map, look for these words inside the label, in order.
-_LABEL_KEYWORDS = [
-    ('credit_card', 'Credit Card Payment'), ('loan', 'Loan EMI'), ('emi', 'Loan EMI'),
-    ('grocer', 'Groceries'), ('food', 'Food & Dining'), ('restaurant', 'Food & Dining'),
-    ('bill', 'Bills & Recharges'), ('electric', 'Bills & Recharges'), ('telecom', 'Bills & Recharges'),
-    ('recharge', 'Bills & Recharges'), ('insur', 'Bills & Recharges'),
-    ('transport', 'Transport & Travel'), ('travel', 'Transport & Travel'),
-    ('entertain', 'Entertainment & Subscriptions'), ('subscri', 'Entertainment & Subscriptions'),
-    ('personal', 'Personal Care'), ('beauty', 'Personal Care'), ('salon', 'Personal Care'),
-    ('health', 'Health'), ('medic', 'Health'),
-    ('invest', 'Investments'), ('trading', 'Investments'),
-    ('withdraw', 'Cash Withdrawal'), ('transfer', 'To a Person'),
-    ('shop', 'Shopping'), ('footwear', 'Shopping'), ('cloth', 'Shopping'), ('rent', 'Rent'),
-]
 
-# The model falls back to these when it doesn't really know (it calls a UPI
-# payment to a person or a small shop "credit card" or "payment"). The rules
-# already catch the real cases, so these model answers become Other, for review.
+# Categories the model may not assign: the rules recognise the real cases (ATM,
+# EMI, card bills, rent platforms, brokers...) far more reliably, and whether a
+# person is a friend is the user's call. Such model answers become "Needs review".
 _UNTRUSTED_MODEL_CATEGORIES = {'Credit Card Payment', 'Cash Withdrawal', 'Friends & Family', 'To a Person',
-                               'Loan EMI', 'Income',
-                               'Investments', 'Rent'}
+                               'Loan EMI', 'Income', 'Investments', 'Rent'}
 _HONORIFIC = re.compile(r'^(MR|MRS|MS|MISS|DR|SHRI|SRI|SMT|KUMARI)\.?\s+')
 
 _PREFIX_NOISE = re.compile(
@@ -154,19 +126,6 @@ def _clean_words(text):
     return words
 
 
-def map_model_label(label):
-    """Map one of the model's free-form labels onto an app category."""
-    if not label:
-        return 'Other'
-    key = re.sub(r'[\s\-/&]+', '_', label.strip().lower()).strip('_')
-    if key in _MODEL_LABEL_MAP:
-        return _MODEL_LABEL_MAP[key]
-    for word, category in _LABEL_KEYWORDS:
-        if word in key:
-            return category
-    return 'Other'
-
-
 def _is_masked(description, match):
     """True when the UPI ID is partly hidden with * (only a short tail is visible)."""
     before = description[max(0, match.start() - 3):match.start()]
@@ -187,7 +146,8 @@ _BUSINESS_WORDS = re.compile(
     r'|PAYMENTS?|RETAIL|BRANDS?|GROUP|ASSOCIATES|MOTORS|ELECTRICALS?|HARDWARE|TEXTILES?|JEWELL\w*|SWEETS'
     r'|PAYEE|UNKNOWN|NULL|ONLINE|DIGITAL|NETWORK|ACADEMY|SCHOOL|COLLEGE|INSTITUTE|TRUST|FOUNDATION|CLUB'
     r'|EXPRESS|COLLECTIO\w*|LUXUR\w*|ICON|STYLE|REST|VEG|NEW|CAFE|STUDIO|BOUTIQUE|SALON|FASHION\w*|MOBILE\w*'
-    r'|PHARMACY|DAIRY|BAKES|SWEETS?|TEA|CHAI|JUICE|TECHNO\w*|LOGISTICS|COURIER|EXPORTS?|IMPORTS?|HOUSE|POINT|HUB)\b')
+    r'|PHARMACY|DAIRY|BAKES|SWEETS?|TEA|CHAI|JUICE|TECHNO\w*|LOGISTICS|COURIER|EXPORTS?|IMPORTS?|HOUSE|POINT|HUB'
+    r'|SHOES?|FOOTWEAR|GARMENTS?|TAILORS?|OPTICALS?|WATCH\w*|GIFTS?|TOYS|BOOKS?|FURNITURE|PAINTS?|MOTORS?|AUTO|CABS?)\b')
 
 
 def looks_like_person(description):
@@ -208,6 +168,9 @@ def merchant_key(description, company_name=None):
     model found (if it actually appears in the text), then the first words of
     the description with bank prefixes and reference numbers removed.
     """
+    structured = _structured_payee(description)
+    if structured:
+        return _HONORIFIC.sub('', structured.upper())
     vpa = _VPA.search(description or '')
     if vpa and not _is_masked(description, vpa):
         return vpa.group(0).upper()
@@ -232,9 +195,80 @@ def merchant_key(description, company_name=None):
     return ' '.join(words[:2]) if words else upper[:30].strip()
 
 
+_REFUND = re.compile(r'^UPI/(?:REF|DRC)/', re.IGNORECASE)
+_STRUCTURED_PAYEE = [
+    # SBI-style UPI: UPI/DR/<ref>/<NAME>/<BANK>/<UPI id>/<note>
+    re.compile(r'^UPI/(?:DR|CR|DRC|REF)/\d+/([^/]*[A-Za-z][^/]*)/'),
+    # NEFT/IMPS lines like NEFT*ICIC0099999*IN2262...*LARSEN AND TOUB
+    re.compile(r'^(?:NEFT|IMPS|RTGS)\*[^*]*\*[^*]*\*([^*]*[A-Za-z][^*]*)$'),
+]
+
+
+def _structured_payee(description):
+    if _REFUND.match((description or '').strip()):
+        return 'UPI Refund'
+    for pattern in _STRUCTURED_PAYEE:
+        match = pattern.match((description or '').strip())
+        if match:
+            name = re.sub(r'\s+', ' ', match.group(1)).strip()
+            if re.search(r'[A-Za-z]{2}', name):
+                return name
+    return None
+
+
+# UPI IDs of shop QR codes / payment terminals (Paytm, PhonePe "Q..." codes,
+# BharatPe, GPay business, Vyapar, Razorpay, PayU...). Paying one of these means
+# paying a shop, even when the shop is listed under its owner's name.
+_SHOP_UPI_ID = re.compile(
+    r'^(PAYTM\.|PAYTMQR|PAYTM-|BHARATPE|Q\d{5,}|GPAY-\d|VYAPAR|PINELAB|EZETAP|MSWIPE|\.?RZP|RAZORPAY|'
+    r'YESPAY|IPOS|PAYU|CASHFREE|EASEBUZZ|BHARATQR|PHONEPE\.|MAB\.|STQ|SWIGGY|ZOMATO|BLINKIT|GROFERS)',
+    re.IGNORECASE)
+_SHOP_NOTE = re.compile(r'BHARATPE|PAY TO .* ME\b|MERCHANT|QR', re.IGNORECASE)
+_SBI_UPI = re.compile(r'^UPI/(?:DR|CR|DRC|REF)/\d+/([^/]*)/([A-Z0-9]{4})/([^/]*)/?(.*)$', re.IGNORECASE)
+
+
+def _id_is_own_name(handle, payee):
+    """A personal UPI ID usually starts with the person's name ("aniketmore" for
+    "Aniket S"). Only counts when the payee itself looks like a person's name."""
+    first = re.sub(r'[^A-Z]', '', (payee or '').split(' ')[0].upper())
+    return (len(first) >= 4 and handle.upper().startswith(first[:5])
+            and looks_like_person((payee or '').upper()))
+
+
+def upi_parts(description):
+    """Split a UPI narration into payee, bank, UPI ID and note, and judge whether
+    the UPI ID is a shop's QR code ('shop') or a person's own ID ('person').
+
+    'UPI/DR/629887184656/VODAFON E/HSBC/viposvf@hs/Sent'
+      -> {'payee': 'VODAFON E', 'bank': 'HSBC', 'upi_id': 'viposvf@hs', 'note': 'Sent', 'kind': None}
+    """
+    text = (description or '').strip()
+    parts = {'payee': display_merchant(text), 'bank': '', 'upi_id': '', 'note': '', 'kind': None}
+    m = _SBI_UPI.match(re.sub(r'\s*/\s*', '/', text))      # "Anilkuma/ YESB/..." -> "Anilkuma/YESB/..."
+    if m:
+        parts.update(bank=m.group(2), upi_id=m.group(3).strip(), note=m.group(4).strip())
+    else:
+        vpa = _VPA.search(text)
+        if vpa:
+            parts['upi_id'] = vpa.group(0)
+    handle = parts['upi_id'].split('@')[0].strip('*').strip()
+    if handle and (_SHOP_UPI_ID.match(handle) or _SHOP_NOTE.search(text)):
+        parts['kind'] = 'shop'
+    elif re.fullmatch(r'\d{10}', handle):
+        parts['kind'] = 'person'            # a phone number used as a UPI ID
+    elif _id_is_own_name(handle, parts['payee']):
+        parts['kind'] = 'person'            # e.g. "abhishekm1" for payee "Abhishek"
+    elif _SHOP_NOTE.search(text):
+        parts['kind'] = 'shop'
+    return parts
+
+
 def display_merchant(description, company_name=None):
     """A readable name for who was paid, e.g. 'Swiggy' or 'Rahul Sharma'."""
     description = description or ''
+    structured = _structured_payee(description)
+    if structured:
+        return _HONORIFIC.sub('', structured.upper()).title()
     upper = re.sub(r'\s+', ' ', description.upper()).strip()
     if _is_plain_name(upper):
         name = _HONORIFIC.sub('', upper)
@@ -259,34 +293,28 @@ def display_merchant(description, company_name=None):
     return ' '.join(words[:3]).title() if words else description[:30]
 
 
-def model_input(description):
-    """Rewrite a narration into the short format the model was trained on.
-
-    'UPI-CHAI POINT-chaipoint@ybl-YESB0YBLUPI-Payment' -> 'UPI/chaipoint@/CHAI POINT'
-    'POS 416021XXXXXX1234 LIBERTY SHOES'               -> 'POS LIBERTY SHOES'
-    """
-    description = description or ''
-    name = display_merchant(description).upper()
-    vpa = _VPA.search(description)
-    if vpa:
-        return f"UPI/{vpa.group(0).split('@')[0].lower()}@/{name}"
-    prefix = _PREFIX_NOISE.match(description.upper())
-    prefix = prefix.group(1) if prefix else ''
-    return f"{prefix} {name}".strip()
-
-
 def _match_user_rule(upper, user_rules):
     # A saved keyword can be the raw text's words or the cleaned-up version that
     # merchant_key() produced (e.g. "ANBL BANGALORE" from "ATW-4386...-S1ANBL59-BANGALORE"),
     # so look in both forms of the description.
     texts = (upper, ' '.join(_clean_words(_PREFIX_NOISE.sub('', upper))), merchant_key(upper))
     # Longest keyword first, so "SWIGGY INSTAMART" beats "SWIGGY".
-    for keyword, category in sorted(user_rules, key=lambda r: -len(r[0])):
+    ordered = sorted(user_rules, key=lambda r: -len(r[0] or ''))
+    for keyword, category in ordered:
         if not keyword:
             continue
         pattern = r'(?<![A-Z0-9])' + re.escape(keyword.upper()) + r'(?![A-Z0-9])'
         if any(re.search(pattern, text) for text in texts):
             return category
+    # Different banks shorten names differently: SBI keeps 8 letters ("NEW DOLP"),
+    # HDFC 20 ("NEW DOLPHIN ENTERPRI"). Treat them as the same payee when one name
+    # starts with the other (letters only, at least 6 of them in common).
+    payee = re.sub(r'[^A-Z0-9]', '', texts[2])
+    if len(payee) >= 6 and '@' not in texts[2]:
+        for keyword, category in ordered:
+            saved = re.sub(r'[^A-Z0-9]', '', (keyword or '').upper())
+            if len(saved) >= 6 and '@' not in (keyword or '') and (saved.startswith(payee) or payee.startswith(saved)):
+                return category
     return None
 
 
@@ -296,57 +324,87 @@ def match_rules(description, user_rules=()):
     category = _match_user_rule(upper, user_rules)
     if category:
         return category, 'your_rule'
+    # Banks wrap long text and split names ("VODAFON" + "E"), so brand rules also
+    # look at the payee name with the spaces removed.
+    squashed = re.sub(r'\s+', '', display_merchant(description).upper())
     for category, pattern in _COMPILED_RULES:
-        if pattern.search(upper):
+        if pattern.search(upper) or pattern.search(squashed):
             return category, 'rule'
     return None, None
 
 
-def categorize_rows(rows, user_rules=(), use_model=True):
+def model_categories(extra=()):
+    """[(name, description)] the AI model picks from: the built-in categories, then
+    the user's own (extra = [(name, description)], e.g. "Pets": "pet food & vet")."""
+    builtin = [(name, CATEGORY_HINTS.get(name, '')) for name in CATEGORY_NAMES if name != 'Income']
+    known = {name.lower() for name, _ in builtin} | {'income'}
+    return builtin + [(name, hint or '') for name, hint in extra if name.lower() not in known]
+
+
+def categorize_rows(rows, user_rules=(), use_model=True, categories=None):
     """Categorize parsed statement rows in place.
 
     Each row needs 'description' and 'type' ('expense' or 'income'). Adds
-    'category', 'source' (your_rule / rule / ai / credit / none), 'merchant'
-    and 'rule_key'.
+    'category', 'source' (your_rule / rule / person / ai / credit / none),
+    'merchant' and 'rule_key'. `categories` is what the AI model may choose
+    from (default: the built-in ones); see model_categories().
     """
+    categories = categories or model_categories()
     model_cache = {}
     model_error = None
     for row in rows:
         description = row['description']
-        company = None
         category, source = match_rules(description, user_rules)
 
         if category is None and row['type'] == 'income':
             category, source = 'Income', 'credit'
 
+        parts = upi_parts(description)
+        payee = parts['payee']
+        is_shop = parts['kind'] == 'shop'
+
         # A payment to someone's name: we can't tell a tea stall from a friend,
-        # so file it under "To a Person" and let the user decide.
-        if category is None and looks_like_person(description):
+        # so file it under "To a Person" and let the user decide. Not when the UPI
+        # ID shows it was a shop's QR code: the AI gets to judge those.
+        if category is None and not is_shop and looks_like_person(description):
+            category, source = 'To a Person', 'person'
+
+        # Same for a bank narration whose payee is clearly a person (a full name,
+        # or a phone number as the UPI ID): don't let the AI guess for people.
+        if (category is None and row['type'] == 'expense' and not is_shop
+                and (parts['kind'] == 'person' or (len(payee.split()) >= 2 and looks_like_person(payee)))):
             category, source = 'To a Person', 'person'
 
         if category is None and use_model and model_error is None:
-            cleaned = model_input(description)
-            if cleaned not in model_cache:
+            # The model reads the bank's own text, the payee, the UPI ID, whether it
+            # was a shop's QR code, and the amount.
+            cleaned = re.sub(r'\s+', ' ', description).strip()[:200]
+            context = []
+            if parts['upi_id']:
+                context.append(f"UPI ID: {parts['upi_id']}")
+            if is_shop:
+                context.append("paid at a shop's QR code")
+            if row.get('amount'):
+                context.append(f"amount: Rs {row['amount']:,.0f}")
+            context = ' | '.join(context)
+            cache_key = (cleaned, context)
+            if cache_key not in model_cache:
                 try:
                     import txn_classifier
-                    model_cache[cleaned] = txn_classifier.classify(cleaned)
-                except Exception as exc:  # model missing / failed: fall back to Other
+                    model_cache[cache_key] = txn_classifier.classify(cleaned, payee, categories, context)
+                except Exception as exc:  # model missing / failed: fall back to "Needs review"
                     model_error = str(exc)
-                    model_cache[cleaned] = None
-            result = model_cache[cleaned]
-            if result:
-                company = result.get('company_name')
-                if company and (str(company).lower() in ('null', 'none', '')
-                                or str(company).upper() in ('POS', 'UPI', 'NEFT', 'IMPS')
-                                or str(company).upper().replace(' ', '') not in description.upper().replace(' ', '')):
-                    company = None
-                mapped = map_model_label(result.get('category'))
-                if mapped not in _UNTRUSTED_MODEL_CATEGORIES and mapped != 'Other':
-                    category, source = mapped, 'ai'
+                    model_cache[cache_key] = None
+            guess = model_cache[cache_key]
+            if guess == 'To a Person' and row['type'] == 'expense':
+                category, source = 'To a Person', 'person'      # the model thinks it's a person's name
+            elif guess and guess not in _UNTRUSTED_MODEL_CATEGORIES and guess != 'Other':
+                category, source = guess, 'ai'
 
         # Bank narrations (UPI-RAMESH KUMAR-paytmqr..@ptys-...): if the AI had
         # no confident answer and the payee name looks like a person, use To a Person.
-        if category is None and row['type'] == 'expense' and looks_like_person(display_merchant(description)):
+        if (category is None and row['type'] == 'expense' and not is_shop
+                and looks_like_person(display_merchant(description))):
             category, source = 'To a Person', 'person'
 
         if category is None:
@@ -358,9 +416,8 @@ def categorize_rows(rows, user_rules=(), use_model=True):
 
         row['category'] = category
         row['source'] = source
-        # UPI narrations carry the payee's own name; prefer it over the model's guess.
-        row['merchant'] = display_merchant(description, None if _VPA.search(description) else company)
-        row['rule_key'] = merchant_key(description, company)
+        row['merchant'] = display_merchant(description)
+        row['rule_key'] = merchant_key(description)
     return model_error
 
 

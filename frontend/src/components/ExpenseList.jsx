@@ -6,6 +6,7 @@ const ExpenseList = ({ token, refreshTrigger, onExpenseDeleted, onExpenseUpdated
     const [expenses, setExpenses] = useState([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
+    const [notice, setNotice] = useState('')
     const [editingId, setEditingId] = useState(null)
     const [editData, setEditData] = useState({})
     const [confirmModal, setConfirmModal] = useState({ isOpen: false, expenseId: null })
@@ -114,6 +115,9 @@ const ExpenseList = ({ token, refreshTrigger, onExpenseDeleted, onExpenseUpdated
                 setExpenses(expenses.map(e => e.id === expenseId ? data.expense : e))
                 setEditingId(null)
                 setEditData({})
+                setNotice(data.rule_learned
+                    ? `Saved. Future uploads will put this payee in "${data.expense.category?.name}" automatically.`
+                    : '')
                 onExpenseUpdated?.()
             } else {
                 setError('Failed to update expense')
@@ -268,6 +272,11 @@ const ExpenseList = ({ token, refreshTrigger, onExpenseDeleted, onExpenseUpdated
                 </div>
             </div>
 
+            {notice && (
+                <div className="mt-3 text-green-700 text-sm bg-green-50 p-3 rounded-md border border-green-200">
+                    {notice}
+                </div>
+            )}
             {error && (
                 <div className="text-red-600 text-sm bg-red-50 p-3 rounded-md border border-red-200">
                     {error}

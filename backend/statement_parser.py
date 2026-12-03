@@ -230,6 +230,11 @@ def _parse_pdf(file_obj, password=None):
             txns, found = _rows_from_table(_merge_repeated_headers(table_rows))
             if found and txns:
                 return txns
+            # Tables whose column titles can't be read (e.g. SBI prints them as
+            # white-on-purple graphics): work the columns out from the data.
+            txns = _rows_from_headerless_table(table_rows)
+            if txns:
+                return txns
 
         # 2) Tables drawn without grid lines (e.g. HDFC): place each word in its
         #    column using the header row's positions.
@@ -249,6 +254,106 @@ def _parse_pdf(file_obj, password=None):
         raise StatementError('Could not find any transactions in this PDF. Try downloading the statement '
                              'as Excel/CSV from your bank instead.')
     return txns
+
+
+# ---------------------------------------------------------------- headerless tables
+
+# Lines that aren't part of the payee description in some banks' "Details" cells.
+_TXN_CODE_LINE = re.compile(r'^(WDL|DEP|CEMTEX|TFR|CLG|CHQ|INB|BY|TO)\b[A-Z /]*$', re.IGNORECASE)
+_BRANCH_LINE = re.compile(r'^\d{8,}\s+AT\s+\d{3,}\b', re.IGNORECASE)   # "0097695162091 AT 51262 VEERA..."
+
+
+def _clean_details_cell(text, wrap_width=0):
+    """'WDL TFR\nUPI/DR/6297.../Blinkit/HD\nFC/blinkit.pa/UPIIn\n0097695162091 AT 51262 ...'
+    -> 'UPI/DR/6297.../Blinkit/HDFC/blinkit.pa/UPIIn'. The cell wraps at a fixed width:
+    a full-width line was cut mid-word (join without a space), a shorter line was
+    cut at a space (join with one), e.g. 'MAMTA' + 'UM' -> 'MAMTA UM'."""
+    lines = [l.strip() for l in str(text or '').split('\n') if l.strip()]
+    if lines and _TXN_CODE_LINE.match(lines[0]) and len(lines) > 1:
+        lines = lines[1:]
+    kept = []
+    for line in lines:
+        if _BRANCH_LINE.match(line):
+            break
+        kept.append(line)
+    text = ''
+    for i, line in enumerate(kept):
+        if i and wrap_width and len(kept[i - 1]) < wrap_width - 1:
+            text += ' '
+        text += line
+    return text.strip() or ' '.join(lines)
+
+
+def _rows_from_headerless_table(rows):
+    """Read a statement table whose header row has no readable text.
+
+    Columns are found from their contents: the first column full of dates, the
+    column with the longest text (details), and number columns, the right-most
+    being the balance. Of the other two number columns, the one that makes the
+    balance go DOWN is Debit and the one that makes it go UP is Credit.
+    """
+    rows = [['' if c is None else str(c) for c in r] for r in rows if r]
+    rows = [r for r in rows if any(parse_date(c) for c in r[:3])]
+    if len(rows) < 2:
+        return []
+    width = max(len(r) for r in rows)
+    rows = [r + [''] * (width - len(r)) for r in rows]
+
+    def share(col, test):
+        return sum(1 for r in rows if test(r[col].strip())) / len(rows)
+
+    is_amount = lambda v: v in ('', '-') or _AMOUNT_WORD.match(v.replace(' ', '')) is not None
+    date_col = next((c for c in range(width) if share(c, lambda v: parse_date(v) is not None) > 0.8), None)
+    numeric = [c for c in range(width) if c != date_col and share(c, is_amount) > 0.95
+               and share(c, lambda v: v not in ('', '-')) > 0]
+    if date_col is None or len(numeric) < 2:
+        return []
+    text_cols = [c for c in range(width) if c not in numeric and c != date_col]
+    if not text_cols:
+        return []
+    detail_col = max(text_cols, key=lambda c: sum(len(r[c]) for r in rows))
+    balance_col = numeric[-1]
+    amount_cols = numeric[:-1][-2:]
+
+    def num(v):
+        return parse_amount(v)[0] if v.strip() not in ('', '-') else None
+
+    # Vote which amount column moves the running balance down (debit).
+    votes = {c: 0 for c in amount_cols}
+    for prev, cur in zip(rows, rows[1:]):
+        b0, b1 = num(prev[balance_col]), num(cur[balance_col])
+        if b0 is None or b1 is None:
+            continue
+        for c in amount_cols:
+            a = num(cur[c])
+            if a and abs(b0 - a - b1) < 0.01:
+                votes[c] += 1      # balance went down by this amount
+            elif a and abs(b0 + a - b1) < 0.01:
+                votes[c] -= 1      # balance went up by this amount
+    if len(amount_cols) == 2:
+        debit_col, credit_col = sorted(amount_cols, key=lambda c: -votes[c])
+        if votes[debit_col] <= 0 or votes[credit_col] >= 0 and votes[credit_col] == votes[debit_col]:
+            debit_col, credit_col = amount_cols   # no evidence: Debit is usually listed first
+    else:
+        debit_col, credit_col = amount_cols[0], None
+
+    # The longest line in the details column is the width the bank wraps at.
+    wrap_width = max((len(line.strip()) for r in rows for line in r[detail_col].split('\n')), default=0)
+
+    transactions = []
+    for r in rows:
+        txn_date = parse_date(r[date_col].strip())
+        debit = num(r[debit_col])
+        credit = num(r[credit_col]) if credit_col is not None else None
+        if txn_date is None or not (debit or credit):
+            continue
+        transactions.append({
+            'date': txn_date,
+            'description': _clean_details_cell(r[detail_col], wrap_width) or 'Bank transaction',
+            'amount': abs(debit or credit),
+            'type': 'expense' if debit else 'income',
+        })
+    return transactions
 
 
 # ---------------------------------------------------------------- layout reader

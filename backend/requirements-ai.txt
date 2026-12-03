@@ -1,7 +1,5 @@
-# Optional: the local AI transaction classifier (set ENABLE_AI_MODEL=true).
-# Needs ~2 GB RAM; the model (~1 GB) downloads on first use. Not used on Vercel.
+# Optional: the local AI categorizer for unknown shops (set ENABLE_AI_MODEL=true).
+# Model: Qwen/Qwen2.5-1.5B-Instruct (~3 GB download on first use, ~4 GB RAM). Not used on Vercel.
 -r requirements.txt
 torch==2.15.0
 transformers==5.24.1
-peft==0.22.0
-accelerate==1.16.0

@@ -1,37 +1,39 @@
-"""Local transaction classifier for Indian bank statements.
+"""Local AI categorizer for shops the rules don't recognise.
 
-Uses the SahilGoel/indian-txn-classifier LoRA adapter (MIT) on top of
-Qwen/Qwen2.5-0.5B (Apache 2.0). Runs fully offline after the first download.
+Uses Qwen/Qwen2.5-1.5B-Instruct (Apache 2.0), an instruction-tuned language model,
+running on this machine (Apple GPU or CPU). It is told the user's category list,
+with a short description of each, and must answer with one of those names.
+Runs offline after the first download (~3 GB).
 """
-import json
-import re
 import threading
 
-BASE_MODEL = "Qwen/Qwen2.5-0.5B"
-ADAPTER_REPO = "SahilGoel/indian-txn-classifier"
-ADAPTER_SUBFOLDER = "lora-adapter"
-# Exact versions (Hugging Face commits) this app was tested with, so a new
-# upload by the model authors can't silently change results.
-BASE_MODEL_REVISION = "060db6499f32faf8b98477b0a26969ef7d8b9987"
-ADAPTER_REVISION = "4bf4772603ab7abec9e814500973a880d1235a1a"
+MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+# Exact version (Hugging Face commit) this app was tested with, so a new upload
+# by the model authors can't silently change results.
+MODEL_REVISION = "989aa7980e4cf806f80c7fef2b1adb7bc71aa306"
 
-SYSTEM_PROMPT = (
-    "You are a bank transaction classifier for Indian bank statements. "
-    "Given a raw transaction description, infer both its category and the actual "
-    "company when evidence exists. Respond with ONLY a JSON object: "
-    '{"category": "<category>", "company_name": "<company_or_null>", '
-    '"is_income": false, "confidence": 0.0}.'
-)
+# A few worked examples, so the model answers with just a category name.
+_EXAMPLES = [
+    ("UPI-BLINKIT-PAYU@HDFCBANK | payee: Blinkit", "Groceries"),
+    ("UPI-RAMESH KUMAR-9876543210@ybl | payee: Ramesh Kumar", "To a Person"),
+    ("UPI/DR/631766712211/AKASH/YESB/paytm.s22e/Paid | payee: Akash", "To a Person"),
+    ("UPI-INOX LEISURE-inox@icici | payee: Inox Leisure", "Entertainment & Subscriptions"),
+    ("UPI/DR/630103603329/SAGAR CAFE/YESB/sagarcafe/Paid | payee: Sagar Cafe", "Food & Dining"),
+    ("UPI/DR/631536427539/MANJUNAT/UBIN/8088652430/Paid | payee: Manjunat | UPI ID: 8088652430", "To a Person"),
+    ("UPI/DR/666579063565/Pani Pur/YESB/q942767202/Paid | payee: Pani Pur | UPI ID: q942767202 | "
+     "paid at a shop's QR code | amount: Rs 20", "Food & Dining"),
+    ("UPI/DR/629887184656/VODAFON E/HSBC/viposvf@hs/Sent | payee: Vodafon E | UPI ID: viposvf@hs | "
+     "amount: Rs 532", "Bills & Recharges"),
+]
 
 _lock = threading.Lock()
 _model = None
 _tokenizer = None
-_device = None
 
 
 def _load():
     """Load the model once, lazily, on first use."""
-    global _model, _tokenizer, _device
+    global _model, _tokenizer
     if _model is not None:
         return
     with _lock:
@@ -39,62 +41,59 @@ def _load():
             return
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
-        from peft import PeftModel
 
-        _device = "mps" if torch.backends.mps.is_available() else "cpu"
+        device = "mps" if torch.backends.mps.is_available() else "cpu"
+        dtype = torch.float16 if device == "mps" else torch.float32
 
         def load(local_only):
-            tok = AutoTokenizer.from_pretrained(ADAPTER_REPO, subfolder=ADAPTER_SUBFOLDER,
-                                                revision=ADAPTER_REVISION, local_files_only=local_only)
-            base = AutoModelForCausalLM.from_pretrained(BASE_MODEL, dtype=torch.float32,
-                                                        revision=BASE_MODEL_REVISION,
-                                                        local_files_only=local_only)
-            # Only adapter_config.json + adapter_model.safetensors are fetched here.
-            mdl = PeftModel.from_pretrained(base, ADAPTER_REPO, subfolder=ADAPTER_SUBFOLDER,
-                                            revision=ADAPTER_REVISION, local_files_only=local_only)
+            tok = AutoTokenizer.from_pretrained(MODEL, revision=MODEL_REVISION, local_files_only=local_only)
+            mdl = AutoModelForCausalLM.from_pretrained(MODEL, revision=MODEL_REVISION, dtype=dtype,
+                                                       local_files_only=local_only)
             return tok, mdl
 
         try:
             tokenizer, model = load(local_only=True)   # offline, from the local cache
         except Exception:
             tokenizer, model = load(local_only=False)  # first run: download once
-        model = model.merge_and_unload().to(_device).eval()
-        _tokenizer, _model = tokenizer, model
+        _tokenizer, _model = tokenizer, model.to(device).eval()
 
 
-def _parse(text):
-    match = re.search(r"\{.*?\}", text, re.DOTALL)
-    if not match:
-        return None
-    try:
-        return json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return None
+def _system_prompt(categories):
+    lines = "\n".join(f"- {name}: {hint}" if hint else f"- {name}" for name, hint in categories)
+    return ("You categorize transactions from Indian bank and UPI statements. Use your knowledge of Indian "
+            "brands and what the payee's name suggests. Answer with exactly one category name from this list "
+            "and nothing else:\n" + lines)
 
 
-def classify(description):
-    """Classify one raw transaction description.
+def classify(description, payee, categories, context=''):
+    """Pick a category for one transaction.
 
-    Returns a dict: category, company_name, is_income, confidence, raw.
+    description: the bank's text; payee: a readable payee name; context: extra facts
+    such as the UPI ID, "paid at a shop's QR code" and the amount;
+    categories: [(name, short description or ''), ...] the model must choose from.
+    Returns one of the category names, or None if the answer wasn't one of them.
     """
     _load()
     import torch
 
-    prompt = f"### System:\n{SYSTEM_PROMPT}\n\n### Input:\n{description}\n\n### Output:\n"
-    inputs = _tokenizer(prompt, return_tensors="pt").to(_device)
+    messages = [{"role": "system", "content": _system_prompt(categories)}]
+    for question, answer in _EXAMPLES:
+        messages += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+    messages.append({"role": "user", "content": f"{description} | payee: {payee}" + (f" | {context}" if context else "")})
+
+    text = _tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    inputs = _tokenizer(text, return_tensors="pt").to(_model.device)
     with torch.no_grad():
-        output = _model.generate(
-            **inputs,
-            max_new_tokens=100,
-            do_sample=False,
-            pad_token_id=_tokenizer.eos_token_id,
-        )
-    generated = _tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
-    parsed = _parse(generated) or {}
-    return {
-        "category": parsed.get("category") or "unclassified",
-        "company_name": parsed.get("company_name"),
-        "is_income": bool(parsed.get("is_income", False)),
-        "confidence": float(parsed.get("confidence") or 0.0),
-        "raw": generated.strip(),
-    }
+        output = _model.generate(**inputs, max_new_tokens=12, do_sample=False,
+                                 pad_token_id=_tokenizer.eos_token_id)
+    answer = _tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+
+    names = sorted((name for name, _ in categories), key=len, reverse=True)   # longest first
+    lowered = answer.lower()
+    for name in names:
+        if lowered.startswith(name.lower()):
+            return name
+    for name in names:
+        if name.lower() in lowered:
+            return name
+    return None

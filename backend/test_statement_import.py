@@ -7,7 +7,7 @@ from openpyxl import Workbook
 import testing_env  # must come before `app`: switches to a throwaway test database
 from app import app, db
 from flask_jwt_extended import create_access_token
-from models import CategoryRule, StatementImport, Transaction, User
+from models import Category, CategoryRule, StatementImport, Transaction, User
 
 
 def make_statement():
@@ -130,6 +130,20 @@ class StatementImportTestCase(unittest.TestCase):
         self.assertEqual(ok.status_code, 200)
         self.assertIn('statement_unlocked.pdf', ok.headers['Content-Disposition'])
         self.assertFalse(PdfReader(io.BytesIO(ok.data)).is_encrypted)
+
+    def test_changing_a_saved_transaction_is_remembered(self):
+        rows = self.preview()['transactions']
+        self.client.post('/api/v1/transactions/confirm', headers=self.headers, json={'transactions': rows})
+        with app.app_context():
+            zepto = Transaction.query.filter(Transaction.description.like('%ZEPTO%')).first()
+            shopping = Category.query.filter_by(user_id=self.user_id, name='Shopping').first()
+            zepto_id, shopping_id = zepto.id, shopping.id
+        changed = self.client.put(f'/api/v1/expenses/{zepto_id}', headers=self.headers,
+                                  json={'category_id': shopping_id}).get_json()
+        self.assertEqual(changed['rule_learned'], 'ZEPTOMARKETPLACE@YBL')
+        again = {r['merchant']: r for r in self.preview()['transactions']}
+        self.assertEqual(again['Zepto Marketplace']['category'], 'Shopping')
+        self.assertEqual(again['Zepto Marketplace']['source'], 'your_rule')
 
     def test_custom_category_can_be_chosen_and_is_learned(self):
         self.client.post('/api/v1/categories', headers=self.headers,
